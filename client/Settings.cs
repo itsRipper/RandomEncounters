@@ -1,5 +1,5 @@
+using BepInEx;
 using BepInEx.Configuration;
-using BepInEx.Unity.IL2CPP.Configuration;
 using RandomEncounters.Pure;
 
 namespace RandomEncounters;
@@ -33,6 +33,7 @@ public sealed class Settings
     public double Chance => _chance.Value / 100.0;
     public ScenarioId Force => _force.Value;
     public bool Nearby => _nearby.Value;
-    public bool StageNow => _stageNow.Value.IsDown();
+    // IsDown of BepInEx fails while any other key is held, so the key would do nothing for somebody walking.
+    public bool StageNow => UnityInput.Current.GetKeyDown(_stageNow.Value.MainKey) && _stageNow.Value.Modifiers.All(UnityInput.Current.GetKey);
     public bool DebugLog => _debugLog.Value;
 }

@@ -1,3 +1,4 @@
+using RandomEncounters.Framework;
 using RandomEncounters.World;
 using UnityEngine;
 
@@ -17,31 +18,23 @@ public static class LastStand
     public static async Task<Encounter> StageAsync(Stage stage, Spot spot)
     {
         var (wall, seat, attackers) = Arrange(stage, spot);
-        var dressing = new Dressing().Add(seat, () =>
-        {
-            stage.Marks.Pool(seat, drops: 5, radius: 0.35f);
-            stage.Marks.Spatter(seat + Vector3.up * 0.8f, -wall.Normal, drops: 5);
-            stage.Marks.BulletMarks(seat + wall.Normal * 2f + Geometry.Chest, -wall.Normal, spread: 0.3f, count: 8);
-        });
-        var defender = await stage.Cast.PlaceBodyAsync(Role.BlackDivision, seat, Fall.Slumped, Geometry.Yaw(wall.Normal));
-        dressing.Bloody(defender);
+        stage.Marks.Pool(seat, drops: 5, radius: 0.35f);
+        stage.Marks.Spatter(seat + Vector3.up * 0.8f, -wall.Normal, drops: 5);
+        stage.Marks.BulletMarks(seat + wall.Normal * 2f + Geometry.Chest, -wall.Normal, spread: 0.3f, count: 8);
+        await stage.Cast.PlaceBodyAsync(Role.Raider, seat, Fall.Slumped, Geometry.Yaw(wall.Normal));
         await stage.Props.CasingsAsync(ItemId.Ammo545Ps, stage.Random.Next(9, 16), seat + wall.Normal * 0.6f, radius: 0.9f);
 
         var pmc = stage.AnyPmc;
         foreach (var place in attackers)
         {
             var shot = (place - seat).normalized;
-            var attacker = await stage.Cast.PlaceBodyAsync(pmc, place, stage.Pick(Fall.Back, Fall.Front), Geometry.Yaw(-shot));
-            dressing.Bloody(attacker);
+            await stage.Cast.PlaceBodyAsync(pmc, place, stage.Pick(Fall.Back, Fall.Front), Geometry.Yaw(-shot));
             await stage.Props.CasingsAsync(ItemId.Ammo545Ps, stage.Random.Next(4, 10), place, radius: 0.8f);
-            dressing.Add(place, () =>
-            {
-                stage.Marks.Pool(place, drops: 4, radius: 0.5f);
-                stage.Marks.Spatter(place + Geometry.Chest, shot, drops: 3);
-                stage.Marks.BulletMarks(seat + Vector3.up * 0.7f, shot + Vector3.up * 0.15f, spread: 0.2f, count: 5);
-            });
+            stage.Marks.Pool(place, drops: 4, radius: 0.5f);
+            stage.Marks.Spatter(place + Geometry.Chest, shot, drops: 3);
+            stage.Marks.BulletMarks(seat + Vector3.up * 0.7f, shot + Vector3.up * 0.15f, spread: 0.2f, count: 5);
         }
-        return new Aftermath(stage, dressing);
+        return new Aftermath();
     }
 
     private static (Wall Wall, Vector3 Seat, List<Vector3> Attackers) Arrange(Stage stage, Spot spot)

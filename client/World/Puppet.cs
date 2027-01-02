@@ -3,7 +3,8 @@ using BepInEx.Logging;
 using EFT;
 using EFT.CameraControl;
 using HarmonyLib;
-using SPTushonka.Reflection.Patching;
+using RandomEncounters.Pure;
+using SPT.Reflection.Patching;
 using UnityEngine;
 
 namespace RandomEncounters.World;
@@ -22,31 +23,27 @@ public sealed class Puppet
     private readonly (Vector3 Position, Quaternion Rotation)[] _written;
     private readonly bool[] _untouched;
     private readonly Quaternion _turn;
-    private readonly BodyClip _clip;
-    private readonly Perch? _perch;
-    private readonly float _facing;
+    private readonly Vector3? _seat;
     private float _headYaw;
     private float _headTarget;
     private float _weight;
     private bool _ending;
     private bool _untouchedKnown;
 
-    private Puppet(Player player, BodyClip clip, AnimationClip asset, Vector3 focus, Perch? perch)
+    private Puppet(Player player, Posed pose, BodyClip clip, AnimationClip asset)
     {
         _player = player;
-        _clip = clip;
-        _perch = perch;
+        _seat = pose.Seat is { } seat ? Geometry.ToUnity(seat) : null;
         _doll = new Doll(player.PlayerBones.Pelvis.Original, clip, asset, UnityEngine.Random.Range(0f, asset.length),
-            perch == null ? 0f : perch.Height - clip.SeatHeight);
+            _seat == null ? 0f : pose.SeatHeight - clip.SeatHeight);
         _before = new (Vector3, Quaternion)[_doll.Bones.Count];
         for (var i = 0; i < _before.Length; i++) _before[i] = Doll.Local(_doll.Bones[i]);
         _written = new (Vector3, Quaternion)[_before.Length];
         _untouched = new bool[_before.Length];
-        _facing = perch?.Yaw ?? Geometry.Yaw(focus - player.Transform.position);
-        _turn = Doll.Turn(clip, Place, _facing);
+        _turn = Doll.Turn(clip, Place, pose.Facing);
     }
 
-    private Vector3 Place => _perch?.Surface ?? _player.Transform.position;
+    private Vector3 Place => _seat ?? _player.Transform.position;
 
     public static void Install(ManualLogSource log)
     {
@@ -54,12 +51,12 @@ public sealed class Puppet
         new AfterBodiesPatch().Enable();
     }
 
-    public static Puppet? Play(Player player, BodyClip clip, Vector3 focus, Perch? perch)
+    public static Puppet? Play(Player player, Posed pose)
     {
-        if (clip.Asset is not { } asset) return null;
+        if (BodyClip.Find(pose.Clip) is not { Asset: { } asset } clip) return null;
         try
         {
-            var puppet = new Puppet(player, clip, asset, focus, perch);
+            var puppet = new Puppet(player, pose, clip, asset);
             Playing.Add(puppet);
             return puppet;
         }
@@ -70,12 +67,14 @@ public sealed class Puppet
         }
     }
 
-    public void LookAt(Vector3 point)
+    // How far somebody in a pose turns the head towards a point.
+    public static float HeadYaw(float facing, Vector3 place, Vector3 point)
     {
-        if (!_clip.Lively) return;
-        var turn = Mathf.DeltaAngle(_facing, Geometry.Yaw(point - Place));
-        _headTarget = Math.Abs(turn) > 120f ? 0f : Mathf.Clamp(turn, -FurthestTurn, FurthestTurn);
+        var turn = Mathf.DeltaAngle(facing, Geometry.Yaw(point - place));
+        return Math.Abs(turn) > 120f ? 0f : Mathf.Clamp(turn, -FurthestTurn, FurthestTurn);
     }
+
+    public void TurnHead(float yaw) => _headTarget = yaw;
 
     public void End() => _ending = true;
 

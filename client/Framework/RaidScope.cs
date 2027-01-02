@@ -9,15 +9,16 @@ public sealed class RaidScope
     private readonly List<Action> _cleanups = new();
     private readonly ManualLogSource _log;
 
-    public RaidScope(GameWorld world, Player mainPlayer, ManualLogSource log)
+    public RaidScope(GameWorld world, Player player, ManualLogSource log)
     {
         World = world;
-        MainPlayer = mainPlayer;
+        Player = player;
         _log = log;
     }
 
     public GameWorld World { get; }
-    public Player MainPlayer { get; }
+    // On a headless host the first guest.
+    public Player Player { get; }
     public bool IsHideout => World is HideoutGameWorld;
 
     public void OnEnd(Action cleanup) => _cleanups.Add(cleanup);

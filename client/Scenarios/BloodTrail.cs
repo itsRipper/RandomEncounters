@@ -1,4 +1,5 @@
 using EFT;
+using RandomEncounters.Framework;
 using RandomEncounters.Pure;
 using RandomEncounters.World;
 using UnityEngine;
@@ -21,15 +22,12 @@ public sealed class BloodTrail : Encounter
     private static readonly float[] WireDistances = { 1.5f, 2.2f, 1.1f, 3f };
 
     private readonly Stage _stage;
-    private readonly Dressing _dressing;
     private readonly Party? _survivor;
     private float _nextGroan;
-    private bool _released;
 
-    private BloodTrail(Stage stage, Dressing dressing, Party? survivor)
+    private BloodTrail(Stage stage, Party? survivor)
     {
         _stage = stage;
-        _dressing = dressing;
         _survivor = survivor;
     }
 
@@ -50,7 +48,6 @@ public sealed class BloodTrail : Encounter
         var approach = (Geometry.ToUnity(path[^1]) - Geometry.ToUnity(path[^2])).normalized;
         var victim = stage.Random.Next(4) switch { 0 => Role.Usec, 1 => Role.Bear, _ => Role.Scav };
         Party? survivor = null;
-        var dressing = new Dressing();
         var ending = stage.Random.Next(100);
         if (ending < SurvivorChance)
         {
@@ -65,13 +62,12 @@ public sealed class BloodTrail : Encounter
                 {
                     Pose = 0f, Wounded = true, Unarmed = perch != null, Relaxed = true, Clip = perch == null ? null : BodyClip.AgainstWall, Perch = perch,
                 });
-            dressing.Bloody(survivor.Lead);
+            stage.Marks.Bloody(survivor.Lead);
             await stage.Props.LayOutAsync(Loot.FirstAid(), end + approach * -0.7f, radius: 0.4f);
         }
         else
         {
-            var body = await stage.Cast.PlaceBodyAsync(victim, end, Fall.Front, Geometry.Yaw(approach));
-            dressing.Bloody(body);
+            await stage.Cast.PlaceBodyAsync(victim, end, Fall.Front, Geometry.Yaw(approach));
             if (ending < SurvivorChance + TripwireChance)
                 foreach (var distance in WireDistances)
                     if (Props.FindWire(end - approach * distance, approach) is { } wire)
@@ -80,26 +76,23 @@ public sealed class BloodTrail : Encounter
                         break;
                     }
         }
-        dressing.Add(spot.Position, () => stage.Marks.Pool(spot.Position, drops: 7, radius: 0.6f))
-            .Add(end, () => stage.Marks.Pool(end, drops: 5, radius: 0.4f));
-        foreach (var drop in Polyline.Walk(path, () => ShortestStep + stage.Random.NextSingle() * StepSpread))
-            dressing.Add(Geometry.ToUnity(drop), () => stage.Marks.Drop(drop));
-        return new BloodTrail(stage, dressing, survivor);
+        stage.Marks.Pool(spot.Position, drops: 7, radius: 0.6f);
+        stage.Marks.Pool(end, drops: 5, radius: 0.4f);
+        foreach (var drop in Polyline.Walk(path, () => ShortestStep + stage.Random.NextSingle() * StepSpread)) stage.Marks.Drop(drop);
+        return new BloodTrail(stage, survivor);
     }
 
     public override bool Tick()
     {
-        _survivor?.Tick();
-        var player = _stage.Player.Position;
-        _dressing.Tick(player);
-        if (_survivor == null || _released) return !_dressing.Done;
-        var distance = _survivor.DistanceTo(player);
-        if (_survivor.Disturbed || (distance < FoundAt && Geometry.Sees(_stage.Eyes, _survivor.Lead.Position + Vector3.up * 0.7f)))
+        if (_survivor == null) return false;
+        _survivor.Tick();
+        var player = _stage.NearestTo(_survivor);
+        var distance = _survivor.DistanceTo(player.Position);
+        if (_survivor.Disturbed || (distance < FoundAt && Geometry.Sees(Stage.EyesOf(player), _survivor.Lead.Position + Vector3.up * 0.7f)))
         {
             // Not forced hostile: their own faction decides whether they shoot.
             _survivor.Release();
-            _released = true;
-            return !_dressing.Done;
+            return false;
         }
         if (distance < HeardAt && Time.time > _nextGroan)
         {

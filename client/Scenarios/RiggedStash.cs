@@ -38,6 +38,6 @@ public static class RiggedStash
         await stage.Props.LayOutAsync(Loot.Stash(stage.Random), stash, radius: 0.5f);
         // Last, so nothing that is still falling can set one off.
         foreach (var wire in wires) await stage.Props.RigAsync(ItemId.F1Grenade, wire);
-        return new Aftermath(stage, new Dressing());
+        return new Aftermath();
     }
 }

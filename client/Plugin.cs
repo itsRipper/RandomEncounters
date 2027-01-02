@@ -1,39 +1,33 @@
 using BepInEx;
-using BepInEx.Unity.IL2CPP;
+using BepInEx.Bootstrap;
+using RandomEncounters.Coop;
 using RandomEncounters.Framework;
-using SPTushonka.Reflection.Patching;
+using UnityEngine;
 
 namespace RandomEncounters;
 
-[BepInPlugin("itsripper.randomencounters", "Random Encounters", "1.0.0")]
-[BepInDependency("com.sptushonka.core")]
-[BepInDependency("xyz.drakia.bigbrain", "2.0.0")]
-[BepInDependency(FikaCore, BepInDependency.DependencyFlags.SoftDependency)]
-public sealed class Plugin : BasePlugin
+[BepInPlugin("itsripper.randomencounters", "Random Encounters", "1.1.0")]
+[BepInDependency("com.SPT.core")]
+[BepInDependency("xyz.drakia.bigbrain")]
+[BepInDependency(FikaLoader.FikaGuid, BepInDependency.DependencyFlags.SoftDependency)]
+public sealed class Plugin : BaseUnityPlugin
 {
-    private const string FikaCore = "com.fika.core";
-    private Director _director = null!;
+    private RaidHost? _host;
 
-    public override void Load()
+    private void Awake()
     {
-        if (!SupportedGame.Check(Log)) return;
-        // Staged bodies, loot and tripwires exist only on this client, co-op players would not see them.
-        if (IL2CPPChainloader.Instance.Plugins.ContainsKey(FikaCore))
-        {
-            Log.LogWarning("Random Encounters does not support Fika yet and stays off.");
-            return;
-        }
+        if (!SupportedGame.Check(Logger)) return;
+        if (!FikaLoader.TryLoad(Logger, out var link)) return;
         var settings = new Settings(Config);
-        DebugLog.Install(Log, settings);
-        _director = new Director(settings, Log);
-        try
-        {
-            World.PartyGroups.Install();
-            World.StageLayer.Install();
-            World.Puppet.Install(Log);
-            World.Prompt.Install();
-        }
-        finally { ModulePatch.Summarise("Random Encounters"); }
-        AddComponent<ModDriver>().Host = new RaidHost(_director, Log);
+        DebugLog.Install(Logger, settings);
+        World.PartyGroups.Install();
+        World.StageLayer.Install();
+        World.Puppet.Install(Logger);
+        World.Prompt.Install();
+        _host = new RaidHost(new Director(settings, link, Logger), link, Logger);
     }
+
+    private void Update() => _host?.Update(Time.deltaTime);
+
+    private void OnDestroy() => _host?.Shutdown();
 }

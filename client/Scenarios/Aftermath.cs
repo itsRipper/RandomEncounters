@@ -1,12 +1,7 @@
-using RandomEncounters.World;
-
 namespace RandomEncounters.Scenarios;
 
-public sealed class Aftermath(Stage stage, Dressing dressing) : Encounter
+// Nobody is left to act.
+public sealed class Aftermath : Encounter
 {
-    public override bool Tick()
-    {
-        dressing.Tick(stage.Player.Position);
-        return !dressing.Done;
-    }
+    public override bool Tick() => false;
 }

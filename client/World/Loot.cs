@@ -13,6 +13,9 @@ public static class Loot
 
     private static readonly string[] Drinks = { ItemId.Vodka, ItemId.PevkoBeer, ItemId.IceTea, ItemId.Water };
 
+    private static readonly string[] Bottles = { ItemId.Vodka, ItemId.PevkoBeer };
+    private static readonly string[] Keepsakes = { ItemId.CultistKnife, ItemId.Cigarettes, ItemId.Matches, ItemId.Syringe };
+
     private static readonly string[] Belongings =
     {
         ItemId.Bandage, ItemId.Cigarettes, ItemId.DuctTape, ItemId.Matches, ItemId.ZibboLighter, ItemId.ArmyCrackers, ItemId.Screwdriver, ItemId.Bolts,
@@ -64,6 +67,16 @@ public static class Loot
         for (var i = 0; i < people; i++) yield return Props.Create(Pick(random, Drinks));
         yield return Props.Create(ItemId.Cigarettes);
     }
+
+    public static IEnumerable<Item> Booze(Random random, int count)
+    {
+        for (var i = 0; i < count; i++) yield return Props.Create(Pick(random, Bottles));
+        yield return Props.Create(ItemId.Cigarettes);
+    }
+
+    public static IEnumerable<Item> LastDrink() => new[] { Props.Create(ItemId.Vodka), Props.Create(ItemId.Cigarettes) };
+
+    public static Item Keepsake(Random random) => Props.Create(Pick(random, Keepsakes));
 
     public static IEnumerable<Item> PocketContents(Random random)
     {

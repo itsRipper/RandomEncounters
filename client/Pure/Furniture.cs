@@ -10,7 +10,7 @@ public sealed class HeightGrid
         Half = (int)MathF.Ceiling(reach / cell);
         Side = Half * 2 + 1;
         _heights = new float[Side * Side];
-        Array.Fill(_heights, float.NaN);
+        for (var i = 0; i < _heights.Length; i++) _heights[i] = float.NaN;
     }
 
     public float Cell { get; }

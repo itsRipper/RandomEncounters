@@ -16,28 +16,23 @@ public static class Execution
     public static async Task<Encounter> StageAsync(Stage stage, Spot spot)
     {
         var (wall, places) = Row(spot, stage.Random.Next(2, 5));
-        var victims = stage.Pick(stage.AnyPmc, Role.Ruaf, stage.Locals);
+        var victims = stage.Pick(stage.AnyPmc, stage.Locals);
         var overlooked = stage.Random.Next(places.Count);
         var fromWall = Geometry.Yaw(wall.Normal);
-        var dressing = new Dressing();
         for (var i = 0; i < places.Count; i++)
         {
             var stood = places[i];
             var lying = Geometry.Floor(stood + wall.Normal * (LyingFromWall - FromWall));
             var fell = stage.Chance(FellForwardChance) && Geometry.CanLie(lying);
             var place = fell ? lying : stood - wall.Normal * (FromWall - Cast.SlumpedFromWall);
-            var victim = await stage.Cast.PlaceBodyAsync(victims, place, fell ? Fall.Front : Fall.Slumped, fromWall + stage.Random.Next(-15, 16), disarmed: true,
+            await stage.Cast.PlaceBodyAsync(victims, place, fell ? Fall.Front : Fall.Slumped, fromWall + stage.Random.Next(-15, 16), disarmed: true,
                 carries: i == overlooked ? Loot.Valuable(stage.Random) : null);
-            dressing.Bloody(victim);
             await stage.Props.CasingsAsync(ItemId.Ammo545Ps, 2, stood + wall.Normal * ShooterDistance, radius: 0.7f);
-            dressing.Add(place, () =>
-            {
-                stage.Marks.Spatter(stood + Vector3.up, -wall.Normal, drops: 4);
-                stage.Marks.BulletMarks(stood + Vector3.up * 1.1f, -wall.Normal, spread: 0.2f, count: 2);
-                stage.Marks.Pool(place, drops: 4, radius: 0.4f);
-            });
+            stage.Marks.Spatter(stood + Vector3.up, -wall.Normal, drops: 4);
+            stage.Marks.BulletMarks(stood + Vector3.up * 1.1f, -wall.Normal, spread: 0.2f, count: 2);
+            stage.Marks.Pool(place, drops: 4, radius: 0.4f);
         }
-        return new Aftermath(stage, dressing);
+        return new Aftermath();
     }
 
     public static (Wall Wall, List<Vector3> Places) Row(Spot spot, int count)

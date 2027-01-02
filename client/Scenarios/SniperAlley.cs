@@ -1,4 +1,5 @@
 using EFT;
+using RandomEncounters.Framework;
 using RandomEncounters.World;
 using UnityEngine;
 
@@ -14,15 +15,14 @@ public sealed class SniperAlley : Encounter
     private readonly Stage _stage;
     private readonly Party _sniper;
     private readonly List<Vector3> _bodies;
-    private readonly Dressing _dressing;
+    private Player? _target;
     private float _shotAt = Stage.Never;
 
-    private SniperAlley(Stage stage, Party sniper, List<Vector3> bodies, Dressing dressing)
+    private SniperAlley(Stage stage, Party sniper, List<Vector3> bodies)
     {
         _stage = stage;
         _sniper = sniper;
         _bodies = bodies;
-        _dressing = dressing;
     }
 
     public static async Task<Encounter> StageAsync(Stage stage, Spot spot)
@@ -32,41 +32,37 @@ public sealed class SniperAlley : Encounter
         if (bodies.Count < 2) throw new StagingException("no open ground for the bodies");
 
         var side = stage.Chance(50) ? stage.AnyPmc : Role.Scav;
-        var dressing = new Dressing();
         for (var i = 0; i < bodies.Count; i++)
         {
             var place = bodies[i];
             var ahead = i == 0 ? place - bodies[1] : bodies[i - 1] - place;
-            var body = await stage.Cast.PlaceBodyAsync(side, place, Fall.Front, Geometry.Yaw(ahead), carries: i == 0 ? Loot.Valuable(stage.Random) : null);
-            dressing.Bloody(body);
+            await stage.Cast.PlaceBodyAsync(side, place, Fall.Front, Geometry.Yaw(ahead), carries: i == 0 ? Loot.Valuable(stage.Random) : null);
             var shot = (place - nest.Place).normalized;
-            dressing.Add(place, () =>
-            {
-                stage.Marks.Pool(place, drops: 6, radius: 0.5f);
-                stage.Marks.BulletMarks(place + Geometry.Chest, shot, spread: 0.12f, count: 3);
-            });
+            stage.Marks.Pool(place, drops: 6, radius: 0.5f);
+            stage.Marks.BulletMarks(place + Geometry.Chest, shot, spread: 0.12f, count: 3);
         }
         var sniper = await stage.Cast.SpawnAsync(Role.Sniper, nest.Place, nest.Watching(spot.Position + Vector3.up));
-        return new SniperAlley(stage, sniper, bodies, dressing);
+        return new SniperAlley(stage, sniper, bodies);
     }
 
     public override bool Tick()
     {
         _sniper.Tick();
-        var player = _stage.Player.Position;
-        _dressing.Tick(player);
-        if (!_sniper.Alive) return !_dressing.Done;
+        if (!_sniper.Alive) return false;
         if (_sniper.Disturbed)
         {
-            if (_sniper.Lead.HurtBy(_stage.Player)) _sniper.StandAndFight(_stage.Player, SniperPatience);
+            if (_stage.Attacker(_sniper) is { } attacker) _sniper.StandAndFight(attacker, SniperPatience);
             else _sniper.Release();
             return false;
         }
-        if (_shotAt == Stage.Never && _bodies.Exists(body => Vector3.Distance(body, player) < BodyReach)) _shotAt = _stage.TimeIn(1f, 3f);
-        if (Time.time < _shotAt && _sniper.DistanceTo(player) > NestReach) return true;
-        _sniper.StandAndFight(_stage.Player, SniperPatience);
+        if (_shotAt == Stage.Never && _stage.Players.Find(AtABody) is { } target) (_target, _shotAt) = (target, _stage.TimeIn(1f, 3f));
+        var visitor = _stage.Players.Find(player => _sniper.DistanceTo(player.Position) < NestReach);
+        if (Time.time < _shotAt && visitor == null) return true;
+        _sniper.StandAndFight(visitor ?? (Players.Lives(_target) ? _target : _stage.Player), SniperPatience);
         return false;
     }
+
+    private bool AtABody(Player player) => _bodies.Exists(body => Vector3.Distance(body, player.Position) < BodyReach);
 
     private static List<Vector3> Line(Stage stage, Vector3 start, Nest nest)
     {

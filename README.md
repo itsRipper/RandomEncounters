@@ -3,11 +3,11 @@
 Makes your raids feel alive. The people you meet are no longer only there to fight you: two groups trade guns for money, scavs rob a PMC,
 or somebody with broken legs calls for a medkit. Keep your distance, step in, or wait and take what is left.
 
-Client mod for SPT 5.0.0.
+Client mod for SPT 4.1.
 
 ![Two groups trading guns for money](media/deal.jpg)
 
-There are 18 encounters, from common to very rare.
+There are 23 encounters, from common to very rare.
 
 <details>
 <summary>All encounters (spoilers)</summary>
@@ -20,18 +20,25 @@ There are 18 encounters, from common to very rare.
 | Looters | Scavs search a fresh body and argue over it | common |
 | Wounded PMC | Somebody with broken legs asks for a medkit. Give it to them or drop it next to them and they pay for it. Not all of them are honest | common |
 | Deal | Two groups trade guns for money. It can go wrong by itself, and will if you walk in | uncommon |
+| Drunk scavs | They drink, argue and shoot at bottles. Harmless, as long as you are not in the way | uncommon |
+| Lost rookie | A frightened PMC who follows you to an extraction and pays for it there | uncommon |
+| Funeral | A few people kneel around a dead friend. Leave them alone and they leave you alone | uncommon |
 | Bait bag | A full backpack in the open. A sniper waits until you open or take it | uncommon |
 | Robbery | Scavs hold up a PMC and go through their bag. Without help it ends with a shot | uncommon |
 | Blown safe | An explosion in the distance, an open safe and a dead scav in front of it | uncommon |
 | Hostage | A disarmed PMC and their guards. Cut loose, they pay you, and sometimes stay with you for a while | uncommon |
-| Firing squad | Black Division, PMCs or RUAF soldiers shoot their prisoners one by one, unless you step in | uncommon |
+| Firing squad | Rogues, raiders or PMCs shoot their prisoners one by one, unless you step in | uncommon |
 | Playing dead | A few bodies, one of them alive | uncommon |
 | Sniper alley | Bodies across open ground, and the sniper who shot them is still there | uncommon |
 | Execution | People lined up against a wall and shot. One of them still carries something valuable | uncommon |
-| Last stand | A dead Black Division operator and the PMCs who died with him | rare |
+| Last stand | A dead raider and the PMCs who died with him | rare |
 | Rigged stash | A good stash behind several tripwires | rare |
+| Stalker | Somebody watches you from a distance. Look at him and he is gone | very rare |
+| Knife fight | Two scavs with knives, and a crowd around them. You may take on the winner, but leave your gun out of it | very rare |
 | Cultist ritual | Only at night or on dark maps: a circle around an offering | very rare |
 | Cultist ambush | Only at night or on dark maps | very rare |
+
+![Two scavs in a knife fight with a crowd around them](media/knife-fight.jpg)
 
 ![Cultists around an offering at night](media/ritual.jpg)
 
@@ -48,9 +55,9 @@ Ground Zero's introduction and Terminal are left alone.
 
 ## Installation
 
-Requires SPT 5.0.0 (Escape from Tarkov 1.3.5.1.48982).
+Requires SPT 4.1 (Escape from Tarkov 0.16.9.40743).
 
-**Install [BigBrain 2.0.0 for SPT 5.0](https://github.com/ArchangelWTF/SPT-BigBrain/releases/tag/v2.0.0) first.** It is not included, and the mod does not load without it.
+**Install [BigBrain](https://github.com/DrakiaXYZ/SPT-BigBrain) for SPT 4.1 first.** It is not included, and the mod does not load without it.
 
 Close the game and extract the ZIP into the SPT folder containing `EscapeFromTarkov.exe`. To uninstall, delete `BepInEx/plugins/RandomEncounters`.
 
@@ -63,9 +70,10 @@ Close the game and extract the ZIP into the SPT folder containing `EscapeFromTar
 
 ## Compatibility
 
-Works together with SAIN, tested with 5.0.0 RC4.
+Works together with SAIN, tested with 4.5.1.
 
-Does not support Fika yet and switches itself off when Fika is installed.
+Works in co-op raids with Fika 2.4. Everybody needs Random Encounters and BigBrain in the same version, the headless client too.
+The host stages the encounters with the host's settings, and everybody sees them and can take part. Without Fika nothing changes.
 
 ## Known limitations
 

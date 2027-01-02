@@ -13,7 +13,7 @@ public static class SpotShape
     // Cover points sit against a wall, so up to three directions are always short.
     private const int MostCramped = 3;
 
-    public static SpotKind Classify(float ceiling, ReadOnlySpan<float> clearance)
+    public static SpotKind Classify(float ceiling, float[] clearance)
     {
         int enclosed = 0, far = 0, cramped = 0;
         foreach (var distance in clearance)

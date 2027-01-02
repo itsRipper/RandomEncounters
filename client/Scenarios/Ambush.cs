@@ -1,3 +1,4 @@
+using EFT;
 using RandomEncounters.Pure;
 using RandomEncounters.World;
 using UnityEngine;
@@ -48,12 +49,15 @@ public sealed class Ambush : Encounter
     public override bool Tick()
     {
         _party.Tick();
-        var player = _stage.Player.Position;
-        var inside = Vector3.Distance(player, _centre) < Trigger && Math.Abs(player.y - _centre.y) < SameFloor;
-        var distance = _party.DistanceTo(player);
-        if (inside || distance < TooClose) _party.Charge(_stage.Player, _patience);
-        else if (_party.Disturbed) Confront(_party, _stage.Player, distance);
+        if (_stage.Players.Find(Trapped) is { } victim) _party.Charge(victim, _patience);
+        else if (_party.Disturbed) Confront(_party, _stage.Player, _party.DistanceTo(_stage.Player.Position));
         else return true;
         return false;
+    }
+
+    private bool Trapped(Player player)
+    {
+        var place = player.Position;
+        return (Vector3.Distance(place, _centre) < Trigger && Math.Abs(place.y - _centre.y) < SameFloor) || _party.DistanceTo(place) < TooClose;
     }
 }

@@ -11,6 +11,7 @@ public sealed class Robbery : Encounter
     private const float SearcherDistance = 2.1f;
     private const float LookoutDistance = 3.5f;
     private const float BagSide = 75f;
+    private const float StaysFor = 15f;
 
     private readonly Stage _stage;
     private readonly Party _robbers;
@@ -19,6 +20,7 @@ public sealed class Robbery : Encounter
     private readonly Standoff _standoff;
     private readonly Conversation _argument;
     private float _shotAt = Stage.Never;
+    private float _leavesAt = Stage.Never;
     private Phase _phase = Phase.HoldUp;
 
     private Robbery(Stage stage, Party robbers, Party victim, Vector3 place)
@@ -28,7 +30,7 @@ public sealed class Robbery : Encounter
         _victim = victim;
         _place = place;
         _standoff = new Standoff(stage, place, warnAt: 22f, fightAt: 8f, robbers);
-        victim.Befriend(stage.Player);
+        victim.BefriendPlayers();
         victim.Befriend(robbers);
         robbers.Befriend(victim);
         _argument = new Conversation(stage, NoticedAt, shortestPause: 4f, longestPause: 9f,
@@ -53,7 +55,7 @@ public sealed class Robbery : Encounter
                 if (Geometry.Beside(victimAt, Geometry.Heading(angle - side) * LookoutDistance) is { } lookout) places.Add(lookout);
 
                 var victim = await stage.Cast.SpawnAsync(stage.AnyPmc, victimAt,
-                    new Part(gunman + Geometry.EyeLevel) { Pose = 0f, Unarmed = true, Still = true, Clip = BodyClip.Kneeling }, prisoner: true);
+                    new Part(gunman + Geometry.EyeLevel) { Pose = 0f, Unarmed = true, Still = true, Clip = BodyClip.Surrendering }, prisoner: true);
                 var robbers = await stage.Cast.SpawnAsync(Role.Scav, places, i => i switch
                 {
                     0 => new Part(victimAt + Vector3.up * 0.8f) { Still = true },
@@ -97,9 +99,17 @@ public sealed class Robbery : Encounter
         if (!_victim.Alive) return false;
         if (_robbers.Alive) return true;
 
-        _victim.Lead.Say(EPhraseTrigger.GoodWork);
-        _stage.Give(_victim.Lead, Loot.Valuable(_stage.Random), Loot.Cash(_stage.Random));
-        _victim.Release();
-        return false;
+        if (_leavesAt == Stage.Never)
+        {
+            // On his feet, but without a weapon, or he is taken for the next enemy.
+            _leavesAt = Time.time + StaysFor;
+            _victim.Watch(_stage.Player);
+            _victim.Lead.Say(EPhraseTrigger.GoodWork);
+            _victim.Lead.Gesture(EInteraction.OkGesture);
+            _stage.Give(_victim.Lead, Loot.Valuable(_stage.Random), Loot.Cash(_stage.Random));
+        }
+        var parted = _victim.DistanceTo(_stage.Player.Position) > PartingRange;
+        if (parted || _victim.Hurt || Time.time > _leavesAt) _victim.Release();
+        return !parted && !_victim.Hurt;
     }
 }

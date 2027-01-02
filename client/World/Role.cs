@@ -9,8 +9,7 @@ public sealed record Role(WildSpawnType Type, BotDifficulty Difficulty = BotDiff
     public static readonly Role Sniper = new(WildSpawnType.marksman);
     public static readonly Role Cultist = new(WildSpawnType.sectantWarrior);
     public static readonly Role Priest = new(WildSpawnType.sectantPriest);
-    public static readonly Role BlackDivision = new(WildSpawnType.blackDivision);
-    public static readonly Role Ruaf = new(WildSpawnType.vsRF);
+    public static readonly Role Rogue = new(WildSpawnType.exUsec);
     public static readonly Role Usec = new(WildSpawnType.pmcUSEC);
     public static readonly Role Bear = new(WildSpawnType.pmcBEAR);
 }

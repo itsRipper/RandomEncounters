@@ -4,11 +4,9 @@ using EFT.Game.Spawning;
 using EFT.Interactive;
 using EFT.InventoryLogic;
 using Comfort.Common;
-using Diz.Binding;
+using RandomEncounters.Coop;
 using RandomEncounters.Framework;
 using RandomEncounters.Pure;
-using RootMotion.FinalIK;
-using SPTushonka.Reflection.Il2Cpp;
 using UnityEngine;
 
 namespace RandomEncounters.World;
@@ -18,11 +16,12 @@ public sealed class Cast
     private const float SpawnTimeout = 30f;
     // From the pelvis to the wall, with room for armour on the back.
     public const float SlumpedFromWall = 0.45f;
-    private const float Lift = 0.05f;
     private const int MoreRequests = 8;
     private const float BackpackDistance = 0.7f;
 
-    private readonly GameWorld _world;
+    private readonly Players _players;
+    private readonly Stagehand _stagehand;
+    private readonly Broadcast _broadcast;
     private readonly BotsController _controller;
     private readonly BotSpawner _spawner;
     private readonly ManualLogSource _log;
@@ -30,11 +29,13 @@ public sealed class Cast
     private readonly Props _props;
     private readonly List<Actor> _newcomers = new();
 
-    public Cast(GameWorld world, BotsController controller, Props props, ManualLogSource log, CancellationToken token)
+    public Cast(BotsController controller, Players players, Stagehand stagehand, Broadcast broadcast, Props props, ManualLogSource log, CancellationToken token)
     {
         _log = log;
         _props = props;
-        _world = world;
+        _players = players;
+        _stagehand = stagehand;
+        _broadcast = broadcast;
         _controller = controller;
         _spawner = controller.BotSpawner;
         _token = token;
@@ -62,7 +63,7 @@ public sealed class Cast
                 bot.Profile.SetSpawnedInSession(true);
                 // Too late for the scene, so they stay an ordinary bot.
                 if (_token.IsCancellationRequested || Time.time >= deadline) return;
-                var actor = new Actor(bot, part, _log);
+                var actor = new Actor(bot, part, _broadcast, _players, _log);
                 actors.Add(actor);
                 _newcomers.Add(actor);
                 arrived = true;
@@ -76,14 +77,14 @@ public sealed class Cast
                 BotZone = zone,
                 CorePointId = NearestCorePoint(place),
             };
-            var points = new Il2CppSystem.Collections.Generic.List<ISpawnPoint>();
-            points.Add(point.Cast<ISpawnPoint>());
-            _spawner.SpawnBotsInZoneOnPositions(points, zone, data.Separate(1), (Action<BotOwner>)Created, new BotSpawnBossAndGroupParams(false, false));
+            var points = new List<ISpawnPoint>();
+            points.Add(point);
+            _spawner.SpawnBotsInZoneOnPositions(points, zone, data.Separate(1), Created);
             do await Frame.NextAsync(_token);
             while (!arrived && Time.time < deadline);
         }
         if (own.Group == null || actors.Count == 0) throw new InvalidOperationException($"no {role.Type} bot was created");
-        return new Party(own.Group, actors, _world.MainPlayer.ProfileId);
+        return new Party(own.Group, actors, _players);
     }
 
     // Everybody spawned since the last call.
@@ -120,73 +121,23 @@ public sealed class Cast
         var facing = yaw ?? UnityEngine.Random.Range(0f, 360f);
         if (fall is Fall.Back or Fall.Front) facing = Geometry.LyingYaw(position, facing) ?? facing;
 
-        var body = CreateBody(position, facing);
-        var pelvis = body.GetComponentInChildren<PlayerBones>().Pelvis.Original;
-        var corpse = await DressAsync(body, pelvis, profile);
-        // Bodies stay in the pose: as a ragdoll they end up kneeling or with their legs in the air.
-        var posed = Pose(pelvis, fall, packed, position, facing);
-        if (!posed)
-        {
-            corpse.HasRagdoll = true;
-            corpse.TryToCreateRagdoll(false);
-        }
-        DebugLog.Write("RE_BODY", ("role", role.Type), ("fall", fall), ("posed", posed));
+        var clip = Clip(fall, packed);
+        var corpse = await _stagehand.LayAsync(profile, position, facing, clip);
+        _broadcast.ShowBody(profile, corpse, position, facing, clip);
+        DebugLog.Write("RE_BODY", ("role", role.Type), ("fall", fall), ("posed", clip.Asset != null));
 
         if (backpack != null) await _props.DropAsync(backpack, position + Geometry.Heading(facing - 90f) * BackpackDistance);
         if (tooBig) await _props.DropAsync(carries!, position + Geometry.Heading(facing + 90f) * BackpackDistance);
         return corpse;
     }
 
-    private static GameObject CreateBody(Vector3 position, float facing)
+    private static BodyClip Clip(Fall fall, bool packed) => fall switch
     {
-        var body = Singleton<ObjectsFactory>.Instance.CreatePlayerObject(InGameBundles.PLAYER_BUNDLE_NAME);
-        body.name = "RandomEncounters_Body";
-        body.transform.SetPositionAndRotation(position, Quaternion.Euler(0f, facing, 0f));
-        foreach (var ik in body.GetComponentsInChildren<IK>()) ik.enabled = false;
-        body.SetActive(true);
-        foreach (var animator in body.GetComponentsInChildren<Animator>())
-        {
-            animator.Update(0f);
-            animator.enabled = false;
-        }
-        return body;
-    }
-
-    private async Task<Corpse> DressAsync(GameObject body, Transform pelvis, Profile profile)
-    {
-        var side = profile.Info.Side;
-        var equipment = profile.Inventory.Equipment;
-        var corpse = body.AddComponent<Corpse>();
-        corpse.Init(profile.Id, equipment, profile.Customization, false, _world, side, Vector3.zero, pelvis, false,
-            new BindableState<Item>(null!), false, null, new MongoID(), false);
-        await corpse.InitBody(profile.Customization, equipment, LayerMask.NameToLayer("Player"), side, profile.Id, false).AsManaged();
-        _token.ThrowIfCancellationRequested();
-        corpse.PlayerBody.UpdatePlayerRenders(EPointOfView.ThirdPerson, side);
-        foreach (var collider in body.GetComponent<EFT.AssetsManager.PlayerPoolObject>().Colliders) collider.enabled = true;
-        return corpse;
-    }
-
-    private bool Pose(Transform pelvis, Fall fall, bool packed, Vector3 position, float facing)
-    {
-        var clip = fall switch
-        {
-            // Flat on the back only without a backpack under it.
-            Fall.Back => packed || UnityEngine.Random.value < 0.4f ? BodyClip.OnSide : BodyClip.OnBack,
-            Fall.Front => UnityEngine.Random.value < 0.5f ? BodyClip.OnFront : BodyClip.Sprawled,
-            _ => BodyClip.Slumped,
-        };
-        if (clip.Asset is not { } asset) return false;
-        try
-        {
-            Doll.Pose(pelvis, clip, asset, fall == Fall.Slumped ? position : position + Vector3.up * Lift, facing);
-            return true;
-        }
-        catch (Exception exception)
-        {
-            _log.LogError($"RE_POSE_FAILED {clip.Name} {exception}");
-            return false;
-        }
-    }
+        // Flat on the back only without a backpack under it.
+        Fall.Back => packed || UnityEngine.Random.value < 0.4f ? BodyClip.OnSide : BodyClip.OnBack,
+        Fall.Front => UnityEngine.Random.value < 0.5f ? BodyClip.OnFront : BodyClip.Sprawled,
+        _ => BodyClip.Slumped,
+    };
 
     private static void Disarm(InventoryEquipment equipment)
     {
@@ -222,7 +173,7 @@ public sealed class Cast
 
         async Task<BotCreationData> RequestAsync(int missing)
         {
-            var data = await BotCreationData.Create(request.Cast<IGetProfileData>(), _spawner._botCreator, missing, _spawner.Cast<ITokenGetter>()).AsManaged();
+            var data = await BotCreationData.Create(request, _spawner._botCreator, missing, _spawner);
             _token.ThrowIfCancellationRequested();
             return data ?? throw new OperationCanceledException("the game stopped spawning bots");
         }

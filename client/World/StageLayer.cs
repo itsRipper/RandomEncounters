@@ -7,7 +7,8 @@ public sealed class StageLayer : CustomLayer
 {
     // EFT's own layers go up to 200.
     private const int AboveEverything = 1000;
-    private static readonly List<string> Brains = new() { "Assault", "PMC", "PmcBear", "PmcUsec", "Marksman", "SectantWarrior", "SectantPriest", "BlackDiv", "VSRF" };
+    // SPT gives some scavs the brain of a PMC or of Killa.
+    private static readonly List<string> Brains = new() { "Assault", "Killa", "PMC", "PmcBear", "PmcUsec", "Marksman", "SectantWarrior", "SectantPriest", "ExUsec" };
 
     private readonly string _profileId;
 

@@ -1,5 +1,6 @@
 using EFT;
 using EFT.Interactive;
+using RandomEncounters.Framework;
 using RandomEncounters.Pure;
 using UnityEngine;
 using UnityEngine.AI;
@@ -26,8 +27,8 @@ public sealed class Survey
 
     private static readonly HashSet<string> Safes = new()
     {
-        "578f8782245977354405a1e3", "64d11702dd0cd96ab82c3280", "66acff0a1d8e1083b303f5af", "6a6a4c751cac0620b20ad5fb", // safes
-        "578f879c24597735401e6bc6", "5ad74cf586f774391278f6f0", "64d116f41a9c6143a956127d", "6ab0ec1bf193bffd360d9d10", // registers
+        "578f8782245977354405a1e3", "64d11702dd0cd96ab82c3280", "66acff0a1d8e1083b303f5af", // safes
+        "578f879c24597735401e6bc6", "5ad74cf586f774391278f6f0", "64d116f41a9c6143a956127d", // registers
     };
 
     private readonly List<Vector3> _points = new();
@@ -36,6 +37,7 @@ public sealed class Survey
     private readonly List<Numerics.Vector3> _reached = new();
     private readonly List<Vector3> _taken = new();
     private readonly List<Vector3> _exits = new();
+    private readonly List<ExfiltrationPoint> _waysOut = new();
     private readonly System.Random _random;
     private readonly Vector3 _foothold;
 
@@ -51,13 +53,28 @@ public sealed class Survey
     public Vector3 Start { get; }
     public IReadOnlyList<Vector3> Taken => _taken;
 
+    // Only those the player may use.
+    public IReadOnlyList<ExfiltrationPoint> WaysOut => _waysOut;
+
+    // EFT starts the countdown anywhere inside the box of an exit, and some are more than a hundred metres long.
+    public bool AtAnExit(Vector3 position, float margin) => _waysOut.Exists(exit => exit != null && DistanceToBox(exit, position) < margin);
+
+    private static float DistanceToBox(ExfiltrationPoint exit, Vector3 position)
+    {
+        if (!exit.TryGetComponent<BoxCollider>(out var box)) return Vector3.Distance(exit.transform.position, position);
+        var inside = box.transform.InverseTransformPoint(position) - box.center;
+        var half = box.size * 0.5f;
+        var nearest = new Vector3(Mathf.Clamp(inside.x, -half.x, half.x), Mathf.Clamp(inside.y, -half.y, half.y), Mathf.Clamp(inside.z, -half.z, half.z));
+        return Vector3.Distance(box.transform.TransformPoint(nearest + box.center), position);
+    }
+
     public int Count(SpotKind kind) => _spots.FindAll(spot => spot.Kind == kind).Count;
 
-    public static async Task<Survey> ScanAsync(GameWorld world, AICoversData covers, MapRules rules, System.Random random, CancellationToken token,
-        float reach = float.MaxValue)
+    public static async Task<Survey> ScanAsync(GameWorld world, Player player, string? entryPoint, AICoversData covers, MapRules rules, System.Random random,
+        CancellationToken token, float reach = float.MaxValue)
     {
-        var survey = new Survey(random, rules, world.MainPlayer.Position);
-        await survey.PlotRouteAsync(world, token);
+        var survey = new Survey(random, rules, player.Position);
+        await survey.PlotRouteAsync(world, player.Side, entryPoint, token);
         survey.FindExits(world);
 
         var points = covers.Points;
@@ -79,10 +96,10 @@ public sealed class Survey
         return survey;
     }
 
-    // The player has moved since the survey, so the distance is checked again.
-    public Spot? Choose(Vector3 player, bool nearest, params SpotKind[] kinds)
+    // The players have moved since the survey, so the distance is checked again.
+    public Spot? Choose(Players players, bool nearest, params SpotKind[] kinds)
     {
-        var candidates = _spots.FindAll(spot => Array.IndexOf(kinds, spot.Kind) >= 0 && Vector3.Distance(player, spot.Position) > Rules.FromStart &&
+        var candidates = _spots.FindAll(spot => Array.IndexOf(kinds, spot.Kind) >= 0 && players.DistanceTo(spot.Position) > Rules.FromStart &&
             _taken.TrueForAll(other => Vector3.Distance(other, spot.Position) > Rules.Spacing));
         if (candidates.Count == 0) return null;
         return nearest
@@ -157,24 +174,22 @@ public sealed class Survey
         return start;
     }
 
-    private async Task PlotRouteAsync(GameWorld world, CancellationToken token)
+    private async Task PlotRouteAsync(GameWorld world, EPlayerSide side, string? entryPoint, CancellationToken token)
     {
         _route.Add(ToPure(_foothold));
         var exits = world.ExfiltrationController;
         if (exits == null) return;
-        var player = world.MainPlayer;
-        var ends = new List<Vector3>();
-        if (player.Side == EPlayerSide.Savage)
+        if (side == EPlayerSide.Savage)
         {
-            foreach (var exit in exits.ScavExfiltrationPoints) if (exit != null) ends.Add(exit.transform.position);
+            foreach (var exit in exits.ScavExfiltrationPoints) if (exit != null) _waysOut.Add(exit);
         }
         else
         {
-            foreach (var exit in exits.EligiblePoints(player.Profile)) if (exit != null) ends.Add(exit.transform.position);
+            foreach (var exit in exits.EligiblePoints(entryPoint?.ToLowerInvariant())) if (exit != null) _waysOut.Add(exit);
         }
-        foreach (var end in ends)
+        foreach (var exit in _waysOut)
         {
-            if (Path(_foothold, end, true) is { } path) _route.AddRange(Polyline.Walk(path, () => RouteStep));
+            if (Path(_foothold, exit.transform.position, true) is { } path) _route.AddRange(Polyline.Walk(path, () => RouteStep));
             await Frame.NextAsync(token);
         }
     }
@@ -221,7 +236,7 @@ public sealed class Survey
         for (var i = 0; i < loot.Count; i++)
         {
             if (i % LootPerFrame == LootPerFrame - 1) await Frame.NextAsync(token);
-            var safe = loot[i]?.TryCast<LootableContainer>();
+            var safe = loot[i] as LootableContainer;
             if (safe == null || !Safes.Contains(safe.Template) || safe.DoorState != EDoorState.Shut) continue;
             var position = safe.transform.position;
             var distance = Vector3.Distance(position, Start);

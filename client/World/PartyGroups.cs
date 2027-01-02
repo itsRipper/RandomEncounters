@@ -1,12 +1,11 @@
 using System.Reflection;
 using EFT;
 using HarmonyLib;
-using SPTushonka.Reflection.Patching;
+using SPT.Reflection.Patching;
 
 namespace RandomEncounters.World;
 
 // The spawner puts every scav of a zone into one group, so two parties of scavs could never fight each other.
-// Its group callback takes a struct that interop delegates refuse, so the lookup itself is patched.
 public static class PartyGroups
 {
     private static readonly List<Request> Requests = new();
@@ -41,7 +40,8 @@ public static class PartyGroups
             if (request == null) return true;
             if (request.Group == null)
             {
-                request.Group = new BotsGroup(__1, __instance.BotGame, __0, __instance._deadBodiesController, false);
+                request.Group = new BotsGroup(__1, __instance.BotGame, __0, __instance.GetBotEnemiesList(__0).ToList(),
+                    __instance._deadBodiesController, __instance._allPlayers, forBoss: false);
                 __instance.Groups.AddNoKey(request.Group, __1);
             }
             __result = request.Group;

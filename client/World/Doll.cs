@@ -9,17 +9,26 @@ public sealed class Doll
 {
     private const string BonePrefix = "Base Human";
     private const float SteepestLie = 25f;
+    private const float KneeHeight = 0.07f;
+    private const float AnkleHeight = 0.1f;
+    private const float KneeAhead = 0.14f;
+    private const float SwaySeconds = 0.12f;
 
     private readonly GameObject _root;
     private readonly List<Transform> _copies = new();
     private readonly List<Transform> _bones = new();
     private readonly PlayableGraph _graph;
+    private readonly AnimationClipPlayable _playable;
+    private readonly BodyClip _clip;
     private readonly Vector3 _centre;
     private readonly List<(Transform Bone, Quaternion Unturned)> _neck = new();
     private readonly List<(Transform Thigh, Transform Calf, Transform Foot, Vector3 Target)> _legs = new();
+    private readonly List<(Transform Thigh, Transform Calf, Transform Foot, Transform Toe)> _kneeling = new();
+    private float _swaying;
 
     public Doll(Transform pelvis, BodyClip clip, AnimationClip asset, float time, float feetDown = 0f)
     {
+        _clip = clip;
         _root = new GameObject("RandomEncounters_Doll");
         try
         {
@@ -31,14 +40,18 @@ public sealed class Doll
             animator.applyRootMotion = false;
             _graph = PlayableGraph.Create();
             _graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-            // Through the handles: AnimationPlayableUtilities.PlayClip is not compiled into EFT.
-            AnimationPlayableOutput.Create(_graph, "pose", animator).GetHandle().SetSourcePlayable(AnimationClipPlayable.Create(_graph, asset).GetHandle(), 0);
+            _playable = AnimationClipPlayable.Create(_graph, asset);
+            AnimationPlayableOutput.Create(_graph, "pose", animator).SetSourcePlayable(_playable);
             _graph.Play();
-            _graph.Evaluate(time);
+            _graph.Evaluate(clip.Moment ?? time);
 
             var centre = _copies[0].position;
             _centre = new Vector3(centre.x, clip.Rise, centre.z);
             foreach (var name in new[] { "Neck", "Head" }) _neck.Add((Find(name), Find(name).localRotation));
+            if (clip.Kneels)
+            {
+                foreach (var side in new[] { "L", "R" }) _kneeling.Add((Find(side + "Thigh1"), Find(side + "Calf"), Find(side + "Foot"), Find(side + "Toe")));
+            }
             if (feetDown <= 0f) return;
             foreach (var side in new[] { "L", "R" })
             {
@@ -84,7 +97,14 @@ public sealed class Doll
     {
         // The turn must not add up in a clip that leaves these bones alone.
         foreach (var (bone, unturned) in _neck) bone.localRotation = unturned;
-        _graph.Evaluate(deltaTime);
+        if (_clip.Moment is { } moment)
+        {
+            _swaying += deltaTime;
+            _playable.SetTime(moment + Mathf.Sin(_swaying) * SwaySeconds);
+            _graph.Evaluate(0f);
+        }
+        else _graph.Evaluate(deltaTime);
+        if (_clip.Kneels) Kneel();
         var turn = Quaternion.AngleAxis(headYaw / _neck.Count, Vector3.up);
         foreach (var (bone, _) in _neck) bone.rotation = turn * bone.rotation;
         ReachFloor();
@@ -102,6 +122,23 @@ public sealed class Doll
     {
         if (_graph.IsValid()) _graph.Destroy();
         if (_root != null) UnityEngine.Object.Destroy(_root);
+    }
+
+    // Hips above the knees, shins on the ground and toes pointing back.
+    private void Kneel()
+    {
+        var (firstThigh, firstCalf, _, _) = _kneeling[0];
+        var length = Vector3.Distance(firstThigh.position, firstCalf.position);
+        var down = Mathf.Sqrt(length * length - KneeAhead * KneeAhead);
+        _copies[0].position += Vector3.up * (KneeHeight + down - firstThigh.position.y);
+        foreach (var (thigh, calf, foot, toe) in _kneeling)
+        {
+            var knee = thigh.position + Vector3.forward * KneeAhead + Vector3.down * down;
+            var ankle = new Vector3(knee.x, AnkleHeight, knee.z - Vector3.Distance(calf.position, foot.position));
+            LimbIk.Apply(thigh, calf, foot, ankle, knee);
+            var pointingBack = new Vector3(0f, KneeHeight - AnkleHeight, -Vector3.Distance(foot.position, toe.position));
+            foot.rotation = Quaternion.FromToRotation(toe.position - foot.position, pointingBack) * foot.rotation;
+        }
     }
 
     private void ReachFloor()

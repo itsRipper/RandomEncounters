@@ -7,7 +7,7 @@ namespace RandomEncounters.Framework;
 // Patch targets and member names are only valid for the build they were checked against.
 public static class SupportedGame
 {
-    private const string Build = "1.3.5.48982";
+    private const string Build = "0.16.9.40743";
 
     public static bool Check(ManualLogSource log)
     {

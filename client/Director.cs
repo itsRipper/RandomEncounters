@@ -2,6 +2,7 @@ using BepInEx.Logging;
 using Comfort.Common;
 using EFT;
 using EFT.Communications;
+using RandomEncounters.Coop;
 using RandomEncounters.Framework;
 using RandomEncounters.Pure;
 using RandomEncounters.Scenarios;
@@ -17,35 +18,54 @@ public sealed class Director
     private const float RehearsalReach = 150f;
     private const float RehearsalSpacing = 20f;
     private readonly Settings _settings;
+    private readonly IFikaLink? _link;
     private readonly ManualLogSource _log;
     private readonly List<Encounter> _playing = new();
+    private Players? _players;
+    private Broadcast? _broadcast;
+    private Guest? _guest;
     private Stage? _stage;
     private bool _staging;
 
-    public Director(Settings settings, ManualLogSource log)
+    public Director(Settings settings, IFikaLink? link, ManualLogSource log)
     {
         _settings = settings;
+        _link = link;
         _log = log;
     }
 
     public void OnRaidStart(RaidScope raid)
     {
         _playing.Clear();
-        if (raid.IsHideout || !_settings.Enabled || MapRules.Excluded(raid.World.LocationId)) return;
+        if (raid.IsHideout || MapRules.Excluded(raid.World.LocationId)) return;
+        var guest = _link is { IsHost: false };
+        if (!guest && !_settings.Enabled) return;
         var ending = new CancellationTokenSource();
         raid.OnEnd(() =>
         {
             ending.Cancel();
-            _stage = null;
+            (_stage, _players, _broadcast, _guest) = (null, null, null, null);
             _playing.Clear();
             Actor.Clear();
             Puppet.Clear();
         });
-        _ = GuardAsync(() => RunAsync(raid, ending.Token));
+        if (guest)
+        {
+            _guest = new Guest(raid, _link!, _log, ending.Token);
+            _ = GuardAsync(() => _guest.StartAsync(() => LoadClipsAsync(raid, ending.Token)));
+            return;
+        }
+        _players = new Players(raid.Player, _link);
+        _broadcast = new Broadcast(raid.World, _players, _link, _log);
+        raid.OnEnd(_broadcast.End);
+        _ = GuardAsync(() => RunAsync(raid, _players, _broadcast, ending.Token));
     }
 
     public void Tick(float deltaTime)
     {
+        _guest?.Tick();
+        if (_players == null || !_players.Refresh()) return;
+        _broadcast!.Tick();
         for (var i = _playing.Count - 1; i >= 0; i--)
         {
             var encounter = _playing[i];
@@ -83,22 +103,24 @@ public sealed class Director
         finally { _staging = false; }
     }
 
-    private async Task RunAsync(RaidScope raid, CancellationToken token)
+    private async Task RunAsync(RaidScope raid, Players players, Broadcast broadcast, CancellationToken token)
     {
         var game = await GameStartedAsync(token);
+        broadcast.OnGameStarted();
         var world = raid.World;
         var rules = MapRules.For(world.LocationId);
         var random = new System.Random();
-        var survey = await Survey.ScanAsync(world, game.BotsController.CoversData, rules, random, token);
+        var survey = await Survey.ScanAsync(world, raid.Player, players.EntryPoint, game.BotsController.CoversData, rules, random, token);
         var hour = game.GameDateTime.Calculate().Hour;
         DebugLog.Write("RE_SURVEY", ("map", world.LocationId), ("rooms", survey.Count(SpotKind.Room)), ("open", survey.Count(SpotKind.Open)),
             ("other", survey.Count(SpotKind.Other)), ("safes", survey.Count(SpotKind.Safe)), ("hour", hour));
 
         await LoadClipsAsync(raid, token);
-        var props = new Props(world, random, token);
-        raid.OnEnd(props.Clear);
-        var stage = new Stage(world, raid.MainPlayer, survey, new Cast(world, game.BotsController, props, _log, token), props, new Marks(random), random,
-            _settings.Nearby, rules.Dark(hour), _log, token);
+        var stagehand = new Stagehand(world, players, token);
+        raid.OnEnd(stagehand.Clear);
+        var props = new Props(world, players, stagehand, broadcast, random);
+        var cast = new Cast(game.BotsController, players, stagehand, broadcast, props, _log, token);
+        var stage = new Stage(world, players, survey, cast, props, new Marks(random, broadcast), broadcast, random, _settings.Nearby, rules.Dark(hour), _log, token);
         _stage = stage;
         if (_settings.Force != ScenarioId.None) await TryStageAsync(stage, _settings.Force);
         else await StageDrawnAsync(stage);
@@ -110,7 +132,7 @@ public sealed class Director
         NotificationManager.DisplayMessageNotification($"Staging {id}...", ENotificationDurationType.Long);
         var rules = stage.Survey.Rules with { FromStart = Math.Min(stage.Survey.Rules.FromStart, RehearsalFrom), Spacing = RehearsalSpacing };
         var covers = Singleton<IBotGame>.Instance.BotsController.CoversData;
-        var survey = await Survey.ScanAsync(stage.World, covers, rules, stage.Random, stage.Token, RehearsalReach);
+        var survey = await Survey.ScanAsync(stage.World, stage.World.MainPlayer, stage.Players.EntryPoint, covers, rules, stage.Random, stage.Token, RehearsalReach);
         foreach (var place in stage.Survey.Taken) survey.Take(place);
 
         var rehearsal = stage with { Survey = survey, Nearest = true };
@@ -118,7 +140,8 @@ public sealed class Director
         var spot = await TryStageAsync(rehearsal, id);
         NotificationManager.DisplayMessageNotification(spot == null
             ? $"No place for {id} within {RehearsalReach:0} m"
-            : $"{id}: {stage.DistanceTo(spot.Position):0} m, {ClockFace(stage.Player, spot.Position)} o'clock", ENotificationDurationType.Long);
+            : $"{id}: {Vector3.Distance(stage.World.MainPlayer.Position, spot.Position):0} m, {ClockFace(stage.World.MainPlayer, spot.Position)} o'clock",
+            ENotificationDurationType.Long);
     }
 
     private static int ClockFace(Player player, Vector3 place)
@@ -182,14 +205,14 @@ public sealed class Director
         var (places, stageAsync) = Playbook.Find(id);
         for (var attempt = 0; attempt < Attempts; attempt++)
         {
-            var spot = stage.Survey.Choose(stage.Player.Position, stage.Nearest, places);
+            var spot = stage.Survey.Choose(stage.Players, stage.Nearest, places);
             if (spot == null) break;
             try
             {
                 var place = spot;
                 if (Playbook.Room(id) is > 0f and var room)
                     place = spot with { Position = Geometry.Clearing(spot.Position, room) ?? throw new StagingException("too cramped") };
-                var encounter = await stageAsync(stage, place);
+                var encounter = await stageAsync(stage with { Centre = place.Position }, place);
                 stage.Token.ThrowIfCancellationRequested();
                 stage.Survey.Take(place.Position);
                 encounter.Actors = stage.Cast.TakeActors();

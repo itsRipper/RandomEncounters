@@ -13,9 +13,13 @@ public static class Playbook
     private const float DealRoom = 3f;
     private const float CircleRoom = 2.8f;
     private const float HoldUpRoom = 2.4f;
+    private const float DrinkingRoom = 2.6f;
+    private const float GraveRoom = 2.4f;
+    private const float RingRoom = 3.6f;
 
     private static readonly SpotKind[] Rooms = { SpotKind.Room };
     private static readonly SpotKind[] OpenGround = { SpotKind.Open };
+    private static readonly SpotKind[] Arenas = { SpotKind.Open, SpotKind.Room };
     private static readonly SpotKind[] Safes = { SpotKind.Safe };
     private static readonly SpotKind[] Anywhere = { SpotKind.Open, SpotKind.Room, SpotKind.Other };
 
@@ -25,6 +29,9 @@ public static class Playbook
         ScenarioId.Deal => DealRoom,
         ScenarioId.CultistRitual => CircleRoom,
         ScenarioId.Robbery => HoldUpRoom,
+        ScenarioId.DrunkScavs => DrinkingRoom,
+        ScenarioId.Funeral => GraveRoom,
+        ScenarioId.KnifeFight => RingRoom,
         _ => 0f,
     };
 
@@ -41,6 +48,11 @@ public static class Playbook
         ScenarioId.RestStop => (Anywhere, RestStop.StageAsync),
         ScenarioId.FiringSquad => (Anywhere, FiringSquad.StageAsync),
         ScenarioId.CultistRitual => (Anywhere, CultistRitual.StageAsync),
+        ScenarioId.DrunkScavs => (Anywhere, DrunkScavs.StageAsync),
+        ScenarioId.Funeral => (Anywhere, Funeral.StageAsync),
+        ScenarioId.KnifeFight => (Arenas, KnifeFight.StageAsync),
+        ScenarioId.LostRookie => (Anywhere, LostRookie.StageAsync),
+        ScenarioId.Stalker => (Anywhere, Stalker.StageAsync),
         ScenarioId.LastStand => (Rooms, LastStand.StageAsync),
         ScenarioId.Hostage => (Rooms, Hostage.StageAsync),
         ScenarioId.RiggedStash => (Rooms, RiggedStash.StageAsync),

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Co-op with Fika 2.4. RandomEncounters.dll loads it when Fika is installed, so there must be no BepInPlugin in it. Pass -p:FikaCore=&lt;path&gt; if Fika is not in SptRoot. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>RandomEncounters.Fika</AssemblyName>
+    <RootNamespace>RandomEncounters.Fika</RootNamespace>
+    <Version>1.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))=/_/</PathMap>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+    <SptRoot Condition="'$(SptRoot)' == ''">$(SPT_ROOT)</SptRoot>
+    <Managed>$(SptRoot)\EscapeFromTarkov_Data\Managed</Managed>
+    <FikaCore Condition="'$(FikaCore)' == ''">$(SptRoot)\BepInEx\plugins\Fika\Fika.Core.dll</FikaCore>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="RandomEncounters" HintPath="..\client\bin\$(Configuration)\RandomEncounters.dll" Private="false" />
+    <GameReference Include="Assembly-CSharp;Comfort;Comfort.Unity;ItemComponent.Types;ItemTemplate.Types;UnityEngine;UnityEngine.CoreModule" />
+    <Reference Include="@(GameReference)" HintPath="$(Managed)\%(Identity).dll" Private="false" />
+    <Reference Include="BepInEx" HintPath="$(SptRoot)\BepInEx\core\BepInEx.dll" Private="false" />
+    <Reference Include="Fika.Core" HintPath="$(FikaCore)" Private="false" />
+  </ItemGroup>
+</Project>

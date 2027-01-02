@@ -32,7 +32,7 @@ public sealed class FiringSquad : Encounter
         _standoff = new Standoff(stage, place, warnAt: 25f, fightAt: 10f, squad);
         squad.Befriend(prisoners);
         prisoners.Befriend(squad);
-        prisoners.Befriend(stage.Player);
+        prisoners.BefriendPlayers();
         _talk = new Conversation(stage, NoticedAt, shortestPause: 5f, longestPause: 11f,
             new Voice(squad, Share: 3, new[] { EPhraseTrigger.HoldPosition, EPhraseTrigger.Silence, EPhraseTrigger.Ready, EPhraseTrigger.Toxic },
                 EInteraction.ThereGesture, EInteraction.GetOffGesture, EInteraction.HoldGesture),
@@ -55,7 +55,7 @@ public sealed class FiringSquad : Encounter
         var prisoners = await stage.Cast.SpawnAsync(victims, row,
             i => new Part(row[i] - wall.Normal * 0.6f + Vector3.up * 0.5f)
             {
-                Pose = 0f, Unarmed = true, Still = true, Clip = i % 2 == 0 ? BodyClip.Kneeling : BodyClip.Cowering,
+                Pose = 0f, Unarmed = true, Still = true, Clip = BodyClip.Surrendering,
             }, prisoner: true);
         var squad = await stage.Cast.SpawnAsync(shooters, line,
             i => new Part(row[Math.Min(i, row.Count - 1)] + Vector3.up * 0.8f) { Still = i != 0, Relaxed = i == 0 });
@@ -126,8 +126,7 @@ public sealed class FiringSquad : Encounter
 
     private static (Role Shooters, Role Victims) Sides(Stage stage)
     {
-        if (stage.Survey.Rules.Garrison == Pure.Garrison.Raiders) return stage.Pick((Role.BlackDivision, Role.Raider), (Role.Raider, stage.AnyPmc));
-        return stage.Pick((Role.BlackDivision, Role.Ruaf), (stage.AnyPmc, Role.Ruaf), (Role.Ruaf, Role.Scav),
-            (Role.Ruaf, stage.AnyPmc), (Role.BlackDivision, stage.AnyPmc));
+        if (stage.Survey.Rules.Garrison == Pure.Garrison.Raiders) return (Role.Raider, stage.AnyPmc);
+        return stage.Pick((Role.Rogue, Role.Bear), (Role.Rogue, Role.Scav), (stage.AnyPmc, Role.Scav), (Role.Raider, stage.AnyPmc));
     }
 }

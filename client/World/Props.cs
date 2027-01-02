@@ -1,10 +1,9 @@
 using Comfort.Common;
-using Diz.Jobs;
 using EFT;
 using EFT.Interactive;
 using EFT.InventoryLogic;
+using RandomEncounters.Coop;
 using RandomEncounters.Pure;
-using SPTushonka.Reflection.Il2Cpp;
 using UnityEngine;
 
 namespace RandomEncounters.World;
@@ -21,15 +20,18 @@ public sealed class Props
     private const float PutDownHeight = 0.12f;
 
     private readonly GameWorld _world;
+    private readonly Players _players;
+    private readonly Stagehand _stagehand;
+    private readonly Broadcast _broadcast;
     private readonly System.Random _random;
-    private readonly CancellationToken _token;
-    private readonly List<GameObject> _casings = new();
 
-    public Props(GameWorld world, System.Random random, CancellationToken token)
+    public Props(GameWorld world, Players players, Stagehand stagehand, Broadcast broadcast, System.Random random)
     {
         _world = world;
+        _players = players;
+        _stagehand = stagehand;
+        _broadcast = broadcast;
         _random = random;
-        _token = token;
     }
 
     private static ItemFactory Items => Singleton<ItemFactory>.Instance;
@@ -45,7 +47,7 @@ public sealed class Props
 
     public static Item CreateMagazine(string template, string ammo)
     {
-        var magazine = Create(template).Cast<Magazine>();
+        var magazine = (Magazine)Create(template);
         var left = magazine.MaxCount;
         while (left > 0)
         {
@@ -58,7 +60,7 @@ public sealed class Props
 
     public static CompoundItem Fill(Item container, IEnumerable<Item> contents)
     {
-        var target = container.Cast<CompoundItem>();
+        var target = (CompoundItem)container;
         foreach (var item in contents)
             foreach (var grid in target.Grids)
                 if (grid.AddAnywhere(item, EErrorHandlingType.Ignore).Succeeded) break;
@@ -72,49 +74,35 @@ public sealed class Props
         for (var i = 0; i < things.Count; i++)
         {
             // The golden angle spreads them evenly, or things that start inside each other would jump apart.
-            var offset = Geometry.Heading(first + i * 137.5f) * (radius * MathF.Sqrt((i + 0.5f) / things.Count));
+            var offset = Geometry.Heading(first + i * 137.5f) * (radius * Mathf.Sqrt((i + 0.5f) / things.Count));
             await DropAsync(things[i], place + offset, PutDownHeight);
         }
     }
 
-    public async Task CasingsAsync(string ammo, int count, Vector3 place, float radius)
+    public Task CasingsAsync(string ammo, int count, Vector3 place, float radius)
     {
-        var round = Create(ammo);
-        await LoadAsync(round);
-        for (var i = 0; i < count; i++)
-        {
-            if (!Geometry.Ground(place + Geometry.Scatter(_random, radius), out var ground)) continue;
-            var casing = Singleton<ObjectsFactory>.Instance.CreateItem(round, false);
-            if (casing == null) return;
-            _casings.Add(casing);
-            casing.GetComponent<EFT.AssetsManager.AmmoPoolObject>()?.SetUsed(true);
-            casing.transform.SetPositionAndRotation(ground.point + ground.normal * 0.005f,
-                Quaternion.FromToRotation(Vector3.up, ground.normal) * Quaternion.Euler(0f, _random.Next(360), 0f));
-            casing.SetActive(true);
-        }
-    }
-
-    public void Clear()
-    {
-        foreach (var casing in _casings) if (casing != null) EFT.AssetsManager.AssetPoolObject.ReturnToPool(casing, true);
-        _casings.Clear();
+        var casings = new CasingsScattered(ammo, count, Geometry.ToPure(place), radius, _random.Next());
+        _broadcast.Tell(casings);
+        return _stagehand.ScatterAsync(casings);
     }
 
     public async Task<LootItem> DropAsync(Item item, Vector3 position, float height = DropHeight)
     {
-        await LoadAsync(item);
-        position = Geometry.Floor(position);
-        var turn = Quaternion.Euler(0f, _random.Next(360), 0f);
-        var loot = _world.ThrowItem(item, _world.MainPlayer.Cast<IPlayer>(), position + Vector3.up * height, turn, Vector3.zero, Vector3.zero, false, true, 0f);
-        return loot != null ? loot : throw new InvalidOperationException($"could not drop {item.TemplateId}");
+        MarkAsFound(item);
+        var from = Geometry.Floor(position) + Vector3.up * height;
+        var yaw = _random.Next(360);
+        var loot = await _stagehand.DropAsync(item, from, yaw);
+        _broadcast.TellDrop(item, loot, from, yaw);
+        return loot;
     }
 
     public async Task<bool> HideAsync(Item item, InventoryEquipment equipment)
     {
-        await LoadAsync(item);
+        MarkAsFound(item);
+        await _stagehand.LoadAsync(item);
         foreach (var slot in new[] { EquipmentSlot.Backpack, EquipmentSlot.Pockets, EquipmentSlot.TacticalVest })
         {
-            var bag = equipment.GetSlot(slot).ContainedItem?.TryCast<CompoundItem>();
+            var bag = equipment.GetSlot(slot).ContainedItem as CompoundItem;
             if (bag == null) continue;
             foreach (var grid in bag.Grids)
                 if (grid.AddAnywhere(item, EErrorHandlingType.Ignore).Succeeded) return true;
@@ -134,18 +122,13 @@ public sealed class Props
     public async Task RigAsync(string grenadeTemplate, (Vector3 From, Vector3 To) wire)
     {
         var grenade = Create(grenadeTemplate);
-        await LoadAsync(grenade);
-        _world.PlantTripwire(grenade, _world.MainPlayer.RaidId, wire.From, wire.To);
+        MarkAsFound(grenade);
+        await _stagehand.LoadAsync(grenade);
+        _world.PlantTripwire(grenade, _players.Nearest(wire.From).ProfileId, wire.From, wire.To);
     }
 
-    private async Task LoadAsync(Item root)
+    private static void MarkAsFound(Item root)
     {
-        var resources = new Il2CppSystem.Collections.Generic.List<ResourceKey>();
-        foreach (var item in root.GetAllItems())
-            foreach (var resource in item.Template.AllResources) resources.Add(resource);
-        await Singleton<ObjectsFactory>.Instance.LoadBundlesAndCreatePools(ObjectsFactory.PoolsCategory.Raid, ObjectsFactory.AssemblyType.Local,
-            resources.Cast<Il2CppSystem.Collections.Generic.ICollection<ResourceKey>>(), JobYieldPriority.Low, null, ObjectsFactory.DefaultCancellationToken).AsManaged();
-        _token.ThrowIfCancellationRequested();
         foreach (var item in root.GetAllItems()) item.SpawnedInSession = true;
     }
 }
