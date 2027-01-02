@@ -1,21 +1,24 @@
 using BepInEx.Logging;
 using Comfort.Common;
 using EFT;
-using RandomEncounters.Pure;
+using RandomEncounters.Coop;
+using RandomEncounters.World;
 
 namespace RandomEncounters.Framework;
 
 public sealed class RaidHost
 {
     private readonly Director _director;
+    private readonly IFikaLink? _link;
     private readonly ManualLogSource _log;
     private RaidScope? _raid;
     private int _worldId;
     private bool _ticking;
 
-    public RaidHost(Director director, ManualLogSource log)
+    public RaidHost(Director director, IFikaLink? link, ManualLogSource log)
     {
         _director = director;
+        _link = link;
         _log = log;
     }
 
@@ -24,7 +27,7 @@ public sealed class RaidHost
         var world = Singleton<GameWorld>.Instantiated ? Singleton<GameWorld>.Instance : null;
         // By id, because a destroyed world and no world at all compare as equal in Unity.
         if (_raid != null && (world != null ? world.GetInstanceID() : 0) != _worldId) Shutdown();
-        if (_raid == null && world != null && world.MainPlayer != null) Start(world);
+        if (_raid == null && world != null && Players.First(world, _link) is { } player) Start(world, player);
         if (!_ticking) return;
         try { _director.Tick(deltaTime); }
         catch (Exception exception)
@@ -41,10 +44,10 @@ public sealed class RaidHost
         _raid = null;
     }
 
-    private void Start(GameWorld world)
+    private void Start(GameWorld world, Player player)
     {
         _worldId = world.GetInstanceID();
-        _raid = new RaidScope(world, world.MainPlayer, _log);
+        _raid = new RaidScope(world, player, _log);
         try
         {
             _director.OnRaidStart(_raid);

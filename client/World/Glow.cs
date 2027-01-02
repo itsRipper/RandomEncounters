@@ -1,21 +1,22 @@
+using RandomEncounters.Pure;
 using UnityEngine;
 
-namespace RandomEncounters.Scenarios;
+namespace RandomEncounters.World;
 
 public sealed class Glow
 {
     private readonly Light _light;
     private readonly float _strength;
 
-    public Glow(Transform parent, Vector3 position, Color color, float range, float strength)
+    public Glow(Transform parent, LightOn light)
     {
-        _strength = strength;
+        _strength = light.Strength;
         _light = new GameObject("RandomEncounters_Glow").AddComponent<Light>();
         _light.transform.SetParent(parent);
-        _light.transform.position = position;
+        _light.transform.position = Geometry.ToUnity(light.Position);
         _light.type = LightType.Point;
-        _light.color = color;
-        _light.range = range;
+        _light.color = new Color(light.Color.X, light.Color.Y, light.Color.Z);
+        _light.range = light.Range;
         _light.shadows = LightShadows.None;
     }
 

@@ -32,6 +32,8 @@ public sealed record BodyClip(string Name, float Yaw, bool Flat = false, bool Li
     public float SeatHeight { get; init; }
     public AnimationClip? Asset => Loaded.TryGetValue(Name, out var clip) && clip != null ? clip : null;
 
+    public static BodyClip? Find(string name) => Array.Find(All, clip => clip.Name == name);
+
     public static async Task<(Action Unload, string Missing)> LoadAsync()
     {
         var bundles = Singleton<ObjectsFactory>.Instance.EasyAssets.System;

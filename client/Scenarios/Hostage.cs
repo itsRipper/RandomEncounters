@@ -1,4 +1,6 @@
 using EFT;
+using RandomEncounters.Coop;
+using RandomEncounters.Pure;
 using RandomEncounters.World;
 using UnityEngine;
 
@@ -23,24 +25,22 @@ public sealed class Hostage : Encounter
     private readonly Vector3 _place;
     private readonly Standoff _standoff;
     private readonly Conversation _talk;
-    private readonly Dressing _dressing;
-    private Prompt? _prompt;
+    private Handle? _prompt;
+    private Player? _leader;
     private bool _fighting;
-    private bool _free;
     private float _leavesAt = Stage.Never;
     private float _nextLine;
 
-    private Hostage(Stage stage, Party guards, Party captive, Vector3 place, Dressing dressing)
+    private Hostage(Stage stage, Party guards, Party captive, Vector3 place)
     {
         _stage = stage;
-        _dressing = dressing;
         _guards = guards;
         _captive = captive;
         _place = place;
         _standoff = new Standoff(stage, place, warnAt: 12f, fightAt: 12f, guards);
         guards.Befriend(captive);
         captive.Befriend(guards);
-        captive.Befriend(stage.Player);
+        captive.BefriendPlayers();
         _talk = new Conversation(stage, HeardAt, shortestPause: 9f, longestPause: 18f,
             new Voice(guards, Share: 1, new[] { EPhraseTrigger.Toxic, EPhraseTrigger.OnMutter, EPhraseTrigger.Provocation },
                 EInteraction.ThereGesture, EInteraction.NoGesture, EInteraction.HoldGesture));
@@ -48,7 +48,6 @@ public sealed class Hostage : Encounter
 
     public static async Task<Encounter> StageAsync(Stage stage, Spot spot)
     {
-        var dressing = new Dressing();
         var furnishings = await Furnishings.ScanAsync(spot.Position, stage.Token);
         var chair = furnishings.NearestPerch(spot.Position, ChairReach);
         var centre = chair?.Stand ?? spot.Position;
@@ -66,15 +65,18 @@ public sealed class Hostage : Encounter
             i => new Part(i == 1 ? door : centre + Vector3.up * 0.7f) { Still = i == 0, Relaxed = i != 0 });
         var table = furnishings.NearestTable(centre + Vector3.up * 0.8f, TableReach);
         await stage.Props.LayOutAsync(Loot.Restraints(), table ?? centre + (places[0] - centre) * 0.4f, radius: 0.25f);
-        if (stage.Chance(BeatenChance)) dressing.Bloody(captive.Lead).Add(centre, () => stage.Marks.Pool(centre, drops: 2, radius: 0.3f));
-        return new Hostage(stage, guards, captive, centre, dressing);
+        if (stage.Chance(BeatenChance))
+        {
+            stage.Marks.Bloody(captive.Lead);
+            stage.Marks.Pool(centre, drops: 2, radius: 0.3f);
+        }
+        return new Hostage(stage, guards, captive, centre);
     }
 
     public override bool Tick()
     {
         _guards.Tick();
         _captive.Tick();
-        _dressing.Tick(_stage.Player.Position);
         if (!_captive.Alive && !_guards.Alive) return false;
         var distance = _stage.DistanceTo(_place);
 
@@ -88,9 +90,9 @@ public sealed class Hostage : Encounter
         if (!_captive.Alive) return false;
         if (_guards.Alive) return true;
 
-        if (!_free)
+        if (_leader is null)
         {
-            _prompt ??= new Prompt(_stage.World, _captive.Lead.Position, "Cut loose", Free, _ => _captive.Alive, _stage.Player);
+            _prompt ??= _stage.Broadcast.Ask(_captive.Lead.Position, "Cut loose", Need.Nothing, (player, _) => Free(player));
             if (distance < CallsFrom && Time.time > _nextLine)
             {
                 _nextLine = Time.time + CallInterval;
@@ -98,15 +100,15 @@ public sealed class Hostage : Encounter
             }
             return true;
         }
-        var parted = _captive.DistanceTo(_stage.Player.Position) > PartingRange;
+        var parted = !Players.Lives(_leader) || _captive.DistanceTo(_leader.Position) > PartingRange;
         if (parted || Time.time > _leavesAt) _captive.Release();
         return !parted;
     }
 
     private void Free(Player player)
     {
-        _free = true;
-        _prompt!.Remove();
+        _leader = player;
+        _prompt!.End();
         _captive.Lead.Say(EPhraseTrigger.GoodWork);
         _stage.Give(_captive.Lead, Loot.Valuable(_stage.Random), Loot.Valuable(_stage.Random));
         if (_stage.Chance(LoyalChance))
@@ -117,5 +119,5 @@ public sealed class Hostage : Encounter
         else _captive.Release();
     }
 
-    public override void End() => _prompt?.Remove();
+    public override void End() => _prompt?.End();
 }

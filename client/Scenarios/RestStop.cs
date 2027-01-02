@@ -1,3 +1,4 @@
+using RandomEncounters.Coop;
 using RandomEncounters.World;
 using UnityEngine;
 
@@ -18,9 +19,9 @@ public sealed class RestStop : Encounter
     private readonly Vector3 _centre;
     private readonly Standoff _standoff;
     private readonly Conversation _talk;
-    private readonly Glow? _lamp;
+    private readonly Handle? _lamp;
 
-    private RestStop(Stage stage, Party party, Vector3 centre, Glow? lamp)
+    private RestStop(Stage stage, Party party, Vector3 centre, Handle? lamp)
     {
         _stage = stage;
         _party = party;
@@ -62,12 +63,12 @@ public sealed class RestStop : Encounter
         var party = await stage.Cast.SpawnAsync(Side(stage), places, i => parts[i]);
         var table = furnishings.NearestTable(centre + Vector3.up * 0.8f, TableReach);
         await stage.Props.LayOutAsync(Loot.Meal(stage.Random, Math.Min(places.Count, 3)), table ?? centre, radius: table == null ? 0.45f : 0.25f);
-        Glow? lamp = null;
+        Handle? lamp = null;
         if (stage.Dark)
         {
             var place = table ?? centre;
             await stage.Props.DropAsync(Props.Create(ItemId.Flashlight), place);
-            lamp = new Glow(stage.World.transform, place + Vector3.up * 0.35f, TorchLight, range: 6f, strength: 1.1f);
+            lamp = stage.Broadcast.Light(place + Vector3.up * 0.35f, TorchLight, range: 6f, strength: 1.1f);
         }
         return new RestStop(stage, party, centre, lamp);
     }
@@ -75,7 +76,6 @@ public sealed class RestStop : Encounter
     public override bool Tick()
     {
         _party.Tick();
-        _lamp?.Tick();
         var distance = _stage.DistanceTo(_centre);
         if (!_standoff.Warned) _talk.Tick(distance);
         if (!_standoff.Tick() && !_party.Disturbed) return true;

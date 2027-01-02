@@ -20,6 +20,15 @@ public static class Geometry
     public static Vector3 Scatter(System.Random random, float radius) =>
         new((random.NextSingle() * 2f - 1f) * radius, 0f, (random.NextSingle() * 2f - 1f) * radius);
 
+    public static Vector3 InsideSphere(System.Random random)
+    {
+        while (true)
+        {
+            var point = new Vector3(random.NextSingle() * 2f - 1f, random.NextSingle() * 2f - 1f, random.NextSingle() * 2f - 1f);
+            if (point.sqrMagnitude <= 1f) return point;
+        }
+    }
+
     public static Wall? FindWall(Vector3 centre, float width)
     {
         foreach (var wall in Walls(centre, width)) return wall;

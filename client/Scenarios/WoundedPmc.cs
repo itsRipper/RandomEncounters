@@ -1,6 +1,7 @@
 using EFT;
 using EFT.Interactive;
 using EFT.InventoryLogic;
+using RandomEncounters.Coop;
 using RandomEncounters.Pure;
 using RandomEncounters.World;
 using UnityEngine;
@@ -25,22 +26,20 @@ public sealed class WoundedPmc : Encounter
     private readonly Party _party;
     private readonly Vector3 _place;
     private readonly bool _treacherous;
-    private readonly Dressing _dressing;
-    private Prompt _prompt;
+    private Handle _prompt;
     private string? _medkit;
     private float _helpedAt = Stage.Never;
     private float _nextCall;
     private float _nextLook;
     private bool _paid;
 
-    private WoundedPmc(Stage stage, Party party, Vector3 place, Dressing dressing)
+    private WoundedPmc(Stage stage, Party party, Vector3 place)
     {
         _stage = stage;
         _party = party;
         _place = place;
-        _dressing = dressing;
         _treacherous = stage.Chance(TreacheryChance);
-        _party.Befriend(stage.Player);
+        _party.BefriendPlayers();
         _prompt = Ask();
     }
 
@@ -52,23 +51,23 @@ public sealed class WoundedPmc : Encounter
         var place = perch.Surface;
         var party = await stage.Cast.SpawnAsync(stage.AnyPmc, perch.Stand,
             new Part(entrance + Vector3.up) { Pose = 0f, Wounded = true, Unarmed = true, Clip = BodyClip.AgainstWall, Perch = perch });
-        var dressing = new Dressing().Add(place, () => stage.Marks.Pool(place, drops: 8, radius: 0.6f));
-        dressing.Bloody(party.Lead);
+        stage.Marks.Pool(place, drops: 8, radius: 0.6f);
+        stage.Marks.Bloody(party.Lead);
         await stage.Props.LayOutAsync(Loot.FirstAid(), place + Geometry.Heading(perch.Yaw + 70f) * 0.7f, radius: 0.25f);
         if (Geometry.Path(entrance, perch.Stand) is { } way)
-            foreach (var drop in Polyline.Walk(way, () => 0.5f + stage.Random.NextSingle() * 0.7f)) dressing.Add(Geometry.ToUnity(drop), () => stage.Marks.Drop(drop));
-        return new WoundedPmc(stage, party, place, dressing);
+            foreach (var drop in Polyline.Walk(way, () => 0.5f + stage.Random.NextSingle() * 0.7f)) stage.Marks.Drop(drop);
+        return new WoundedPmc(stage, party, place);
     }
 
     public override bool Tick()
     {
         _party.Tick();
-        _dressing.Tick(_stage.Player.Position);
         if (!_party.Alive) return false;
-        var distance = _party.DistanceTo(_stage.Player.Position);
+        var player = _stage.NearestTo(_party);
+        var distance = _party.DistanceTo(player.Position);
         if (_party.Hurt || (_treacherous && _medkit == null && distance < TreacheryRange))
         {
-            Confront(_party, _stage.Player, distance);
+            Confront(_party, _stage.Attacker(_party) ?? player, distance);
             return false;
         }
         if (_medkit == null)
@@ -80,18 +79,18 @@ public sealed class WoundedPmc : Encounter
             }
             if (distance < NoticesAt)
             {
-                _party.Lead.Glance(_stage.Eyes);
+                _party.Lead.Glance(Stage.EyesOf(player));
                 if (Time.time > _nextLook)
                 {
                     _nextLook = Time.time + LookInterval;
-                    if (DroppedMedkit() is { } dropped) Accept(dropped);
+                    if (DroppedMedkit() is { } dropped) Accept(dropped.Id);
                 }
             }
             return true;
         }
         if (!_paid && Time.time > _helpedAt + PaysAfter)
         {
-            if (Medkits(_stage.Player).Exists(medkit => medkit.Id == _medkit))
+            if (_stage.Players.Find(owner => Prompt.Medkits(owner).Exists(medkit => medkit.Id == _medkit)) != null)
             {
                 // Picked up again before it was used.
                 _medkit = null;
@@ -100,6 +99,7 @@ public sealed class WoundedPmc : Encounter
             }
             _paid = true;
             if (_stage.World.FindItemById(_medkit).Succeeded) _stage.World.DestroyLoot(_medkit);
+            _stage.Broadcast.Tell(new ItemRemoved(_medkit));
             _party.Lead.Say(EPhraseTrigger.StartHeal);
             _stage.Give(_party.Lead, Loot.Valuable(_stage.Random), Loot.Valuable(_stage.Random), Loot.Cash(_stage.Random));
         }
@@ -108,23 +108,15 @@ public sealed class WoundedPmc : Encounter
         return !parted;
     }
 
-    public override void End() => _prompt.Remove();
+    public override void End() => _prompt.End();
 
-    private Prompt Ask() =>
-        new(_stage.World, _place, "Give medkit", Help, player => _medkit == null && _party.Alive && Medkits(player).Count > 0, _stage.Player);
+    private Handle Ask() => _stage.Broadcast.Ask(_place, "Give medkit", Need.Medkit, (_, medkit) => Accept(medkit));
 
-    private void Help(Player player)
+    private void Accept(string medkit)
     {
-        var medkit = Medkits(player).MinBy(item => item.MedKitComponent.HpResource);
-        if (medkit == null || !player.InventoryController.TryThrowItem(medkit, null!, false).Succeeded) return;
-        Accept(medkit);
-    }
-
-    private void Accept(MedKit medkit)
-    {
-        _medkit = medkit.Id;
+        _medkit = medkit;
         _helpedAt = Time.time;
-        _prompt.Remove();
+        _prompt.End();
         _party.Lead.Say(EPhraseTrigger.GoodWork, EPhraseTrigger.Roger);
     }
 
@@ -133,15 +125,5 @@ public sealed class WoundedPmc : Encounter
         foreach (var collider in Physics.OverlapSphere(_party.Lead.Position, MedkitReach, Physics.AllLayers, QueryTriggerInteraction.Collide))
             if (collider.GetComponentInParent<LootItem>() is { } loot && loot != null && loot.Item?.TryCast<MedKit>() is { } medkit) return medkit;
         return null;
-    }
-
-    private static List<MedKit> Medkits(Player player)
-    {
-        var medkits = new List<MedKit>();
-        var items = new Il2CppSystem.Collections.Generic.List<Item>();
-        player.InventoryController.Inventory.GetPlayerItemsNonAlloc(items, EPlayerItems.Equipment);
-        foreach (var item in items)
-            if (item.TryCast<MedKit>() is { } medkit) medkits.Add(medkit);
-        return medkits;
     }
 }

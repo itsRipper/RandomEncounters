@@ -27,7 +27,8 @@ public sealed record MapRules(float FromStart, float Spacing, float SniperMin, f
         _ => Outdoor,
     };
 
-    public static bool Excluded(string location) => location.ToLowerInvariant() is "sandbox_start" or "develop" or "hideout" or "terminal" or "terminal_ui";
+    // EFT's story scenes are worlds without a location.
+    public static bool Excluded(string? location) => location?.ToLowerInvariant() is null or "sandbox_start" or "develop" or "hideout" or "terminal" or "terminal_ui";
 
     public bool Dark(int hour) => AlwaysDark || hour >= Nightfall || hour < Dawn;
 }

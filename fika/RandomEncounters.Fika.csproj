@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Co-op with Fika 3.0. RandomEncounters.dll loads it when Fika is installed, so there must be no BepInPlugin in it. Pass -p:FikaCore=&lt;path&gt; unless Fika.Core.dll lies in lib. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>RandomEncounters.Fika</AssemblyName>
+    <RootNamespace>RandomEncounters.Fika</RootNamespace>
+    <Version>2.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))=/_/</PathMap>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+    <FikaCore Condition="'$(FikaCore)' == ''">lib\Fika.Core.dll</FikaCore>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\client\RandomEncounters.csproj" Private="false" />
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.94" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="EscapeFromTushonka.GameLibs" Version="1.3.5.1-48982.8" PrivateAssets="all" />
+    <Reference Include="Fika.Core" HintPath="$(FikaCore)" Private="false" />
+  </ItemGroup>
+</Project>

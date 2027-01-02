@@ -7,7 +7,7 @@ Client mod for SPT 5.0.0.
 
 ![Two groups trading guns for money](media/deal.jpg)
 
-There are 18 encounters, from common to very rare.
+There are 23 encounters, from common to very rare.
 
 <details>
 <summary>All encounters (spoilers)</summary>
@@ -20,6 +20,9 @@ There are 18 encounters, from common to very rare.
 | Looters | Scavs search a fresh body and argue over it | common |
 | Wounded PMC | Somebody with broken legs asks for a medkit. Give it to them or drop it next to them and they pay for it. Not all of them are honest | common |
 | Deal | Two groups trade guns for money. It can go wrong by itself, and will if you walk in | uncommon |
+| Drunk scavs | They drink, argue and shoot at bottles. Harmless, as long as you are not in the way | uncommon |
+| Lost rookie | A frightened PMC who follows you to an extraction and pays for it there | uncommon |
+| Funeral | A few people kneel around a dead friend. Leave them alone and they leave you alone | uncommon |
 | Bait bag | A full backpack in the open. A sniper waits until you open or take it | uncommon |
 | Robbery | Scavs hold up a PMC and go through their bag. Without help it ends with a shot | uncommon |
 | Blown safe | An explosion in the distance, an open safe and a dead scav in front of it | uncommon |
@@ -30,8 +33,12 @@ There are 18 encounters, from common to very rare.
 | Execution | People lined up against a wall and shot. One of them still carries something valuable | uncommon |
 | Last stand | A dead Black Division operator and the PMCs who died with him | rare |
 | Rigged stash | A good stash behind several tripwires | rare |
+| Stalker | Somebody watches you from a distance. Look at him and he is gone | very rare |
+| Knife fight | Two scavs with knives, and a crowd around them. You may take on the winner, but leave your gun out of it | very rare |
 | Cultist ritual | Only at night or on dark maps: a circle around an offering | very rare |
 | Cultist ambush | Only at night or on dark maps | very rare |
+
+![Two scavs in a knife fight with a crowd around them](media/knife-fight.jpg)
 
 ![Cultists around an offering at night](media/ritual.jpg)
 
@@ -65,7 +72,8 @@ Close the game and extract the ZIP into the SPT folder containing `EscapeFromTar
 
 Works together with SAIN, tested with 5.0.0 RC4.
 
-Does not support Fika yet and switches itself off when Fika is installed.
+Works in co-op raids with Fika 3.0. Everybody needs Random Encounters and BigBrain in the same version, the headless client too.
+The host stages the encounters with the host's settings, and everybody sees them and can take part. Without Fika nothing changes.
 
 ## Known limitations
 

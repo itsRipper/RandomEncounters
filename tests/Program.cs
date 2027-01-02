@@ -35,6 +35,7 @@ Check("a roll of nearly one stays in range", SpotChoice.Pick(new[] { 1f, 1f }, 0
 
 Check("night wraps around midnight", MapRules.For("bigmap").Dark(23) && MapRules.For("bigmap").Dark(2) && !MapRules.For("bigmap").Dark(12));
 Check("map ids are matched regardless of case", MapRules.For("TarkovStreets").FromStart == 45f && MapRules.Excluded("Sandbox_start"));
+Check("story scenes and the hideout are left alone", MapRules.Excluded(null) && MapRules.Excluded("hideout") && !MapRules.Excluded("bigmap"));
 
 HeightGrid Room(params (float X, float Z, float Width, float Depth, float Height)[] boxes)
 {
@@ -64,4 +65,41 @@ Check("a leg reaches the floor without changing its length", Vector3.Distance(fo
     MathF.Abs(Vector3.Distance(hip, knee) - 0.45f) < 1e-3f && MathF.Abs(Vector3.Distance(knee, foot) - 0.42f) < 1e-3f && knee.Z > 0f);
 var far = TwoBoneIk.Solve(hip, 0.45f, 0.42f, hip + new Vector3(0f, -3f, 0f), hip + Vector3.UnitZ);
 Check("a leg out of reach is not stretched", MathF.Abs(Vector3.Distance(hip, far.Tip) - 0.87f) < 1e-3f);
+
+var place = new Vector3(1.5f, -2f, 300.25f);
+Message[] messages = {
+    new Hello(7), new Welcome(), new Answered(3, "player", ""), new ItemDropped("item", new byte[] { 1, 2, 3 }, place, 90f), new ItemRemoved("item"),
+    new BodyLaid("body", new byte[70000], place, 12f, "Floor_1"), new CasingsScattered("ammo", 12, place, 0.8f, 99),
+    new Painted(new Mark(MarkKind.Bullets, place, Vector3.UnitZ, 4, 0.2f, 5)), new Bloodied("bot"), new Posed("bot", "Back_Wall", 45f, null, 0f),
+    new Posed("bot", "BTR_Loop", 45f, place, 0.5f), new HeadTurned("bot", -30f), new StoodUp("bot"), new Behaved("bot", true, false),
+    new LightOn(1, place, Vector3.One, 7f, 1.5f), new LightOff(1), new PromptOn(2, place, "Cut loose", Need.Knife), new PromptOff(2), new SafeOpened("safe"),
+};
+bool Same(Message sent, Message read) => (sent, read) switch {
+    (ItemDropped a, ItemDropped b) => a.Item.SequenceEqual(b.Item) && a with { Item = b.Item } == b,
+    (BodyLaid a, BodyLaid b) => a.Profile.SequenceEqual(b.Profile) && a with { Profile = b.Profile } == b,
+    _ => sent == read,
+};
+Check("every message arrives as it was sent", messages.Select(message => message.GetType()).Distinct().Count() ==
+    typeof(Message).Assembly.GetTypes().Count(type => type.IsSubclassOf(typeof(Message)) && !type.IsAbstract) &&
+    messages.All(message => Wire.Read(Wire.Write(42, message)) is (42, var read) && Same(message, read)));
+
+bool Refused(byte[] bytes) {
+    try { Wire.Read(bytes); return false; }
+    catch (InvalidDataException) { return true; }
+}
+var whole = Wire.Write(1, messages[3]);
+Check("a cut off message is refused", Enumerable.Range(0, whole.Length).All(length => Refused(whole[..length])));
+var foreign = Wire.Write(1, new Welcome());
+foreign[0]++;
+Check("a message of another version is refused", Refused(foreign) && Wire.VersionOf(foreign) != Wire.Version);
+
+var journal = new Journal();
+foreach (var message in messages) if (message is Cue cue) journal.Add(cue);
+var lootLeft = true;
+journal.Add(() => lootLeft ? new ItemRemoved("stands for a drop") : null);
+journal.Add(new PromptOn(8, place, "Give medkit", Need.Medkit));
+Check("a late guest is not told what is already over", journal.Entries.All(entry => entry() is not (Posed or HeadTurned or LightOn or PromptOn { Id: 2 })) &&
+    journal.Entries.Any(entry => entry() is PromptOn { Id: 8 }) && journal.Entries.Any(entry => entry() is BodyLaid));
+lootLeft = false;
+Check("a late guest is not told of things that are gone", journal.Entries.Count(entry => entry() == null) == 1);
 return failed;

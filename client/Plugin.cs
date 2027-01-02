@@ -1,31 +1,22 @@
 using BepInEx;
 using BepInEx.Unity.IL2CPP;
+using RandomEncounters.Coop;
 using RandomEncounters.Framework;
 using SPTushonka.Reflection.Patching;
 
 namespace RandomEncounters;
 
-[BepInPlugin("itsripper.randomencounters", "Random Encounters", "1.0.0")]
+[BepInPlugin("itsripper.randomencounters", "Random Encounters", "2.0.0")]
 [BepInDependency("com.sptushonka.core")]
 [BepInDependency("xyz.drakia.bigbrain", "2.0.0")]
-[BepInDependency(FikaCore, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(FikaLoader.FikaGuid, BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class Plugin : BasePlugin
 {
-    private const string FikaCore = "com.fika.core";
-    private Director _director = null!;
-
     public override void Load()
     {
         if (!SupportedGame.Check(Log)) return;
-        // Staged bodies, loot and tripwires exist only on this client, co-op players would not see them.
-        if (IL2CPPChainloader.Instance.Plugins.ContainsKey(FikaCore))
-        {
-            Log.LogWarning("Random Encounters does not support Fika yet and stays off.");
-            return;
-        }
         var settings = new Settings(Config);
         DebugLog.Install(Log, settings);
-        _director = new Director(settings, Log);
         try
         {
             World.PartyGroups.Install();
@@ -34,6 +25,6 @@ public sealed class Plugin : BasePlugin
             World.Prompt.Install();
         }
         finally { ModulePatch.Summarise("Random Encounters"); }
-        AddComponent<ModDriver>().Host = new RaidHost(_director, Log);
+        AddComponent<ModDriver>().Start = () => FikaLoader.TryLoad(Log, out var link) ? new RaidHost(new Director(settings, link, Log), link, Log) : null;
     }
 }

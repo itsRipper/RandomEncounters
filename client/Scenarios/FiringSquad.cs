@@ -32,7 +32,7 @@ public sealed class FiringSquad : Encounter
         _standoff = new Standoff(stage, place, warnAt: 25f, fightAt: 10f, squad);
         squad.Befriend(prisoners);
         prisoners.Befriend(squad);
-        prisoners.Befriend(stage.Player);
+        prisoners.BefriendPlayers();
         _talk = new Conversation(stage, NoticedAt, shortestPause: 5f, longestPause: 11f,
             new Voice(squad, Share: 3, new[] { EPhraseTrigger.HoldPosition, EPhraseTrigger.Silence, EPhraseTrigger.Ready, EPhraseTrigger.Toxic },
                 EInteraction.ThereGesture, EInteraction.GetOffGesture, EInteraction.HoldGesture),

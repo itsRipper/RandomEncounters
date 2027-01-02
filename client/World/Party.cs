@@ -10,14 +10,16 @@ public sealed class Party
     private const float PeaceInterval = 0.5f;
 
     private readonly BotsGroup _group;
-    private readonly string _playerId;
+    private readonly Players _players;
     private readonly List<Player> _friends = new();
+    private readonly List<Player> _traitors = new();
+    private bool _likesPlayers;
     private float _nextPeace;
 
-    public Party(BotsGroup group, List<Actor> actors, string playerId)
+    public Party(BotsGroup group, List<Actor> actors, Players players)
     {
         _group = group;
-        _playerId = playerId;
+        _players = players;
         Actors = actors;
     }
 
@@ -26,14 +28,16 @@ public sealed class Party
     public bool Alive => Actors.Exists(actor => actor.Alive);
     public bool Disturbed => Actors.Exists(actor => actor.Disturbed);
     public bool Hurt => Actors.Exists(actor => actor.Hurt);
+    private Il2CppSystem.Collections.Generic.HashSet<int> Neutrals => _group.BotGroupHostility.InnerHostilityData.NeutralsByFollow;
 
     public void Tick()
     {
-        foreach (var actor in Actors) actor.Tick(_playerId);
-        if (_friends.Count == 0 || Time.time < _nextPeace) return;
+        foreach (var actor in Actors) actor.Tick();
+        if (Time.time < _nextPeace) return;
         _nextPeace = Time.time + PeaceInterval;
-        // EFT's hostility rules know nothing of the scene and may turn a friend into an enemy again.
-        _friends.RemoveAll(friend => friend == null || Actors.Exists(actor => actor.HurtBy(friend)));
+        if (_likesPlayers) BefriendNewPlayers();
+        _friends.RemoveAll(friend => friend == null);
+        foreach (var traitor in _friends.FindAll(friend => Actors.Exists(actor => actor.HurtBy(friend)))) EndPeace(traitor);
         foreach (var friend in _friends) MakePeace(friend);
     }
 
@@ -51,20 +55,38 @@ public sealed class Party
         foreach (var actor in Actors) actor.Watch(player);
     }
 
+    public void StayCalm(float seconds)
+    {
+        foreach (var actor in Actors) actor.StayCalm(seconds);
+    }
+
     public void Release()
     {
         foreach (var actor in Actors) actor.Release();
     }
 
-    public void Befriend(Player player)
+    // Also those who join the raid later.
+    public void BefriendPlayers()
     {
-        _friends.Add(player);
-        MakePeace(player);
+        _likesPlayers = true;
+        BefriendNewPlayers();
     }
 
     public void Befriend(Party other)
     {
         foreach (var actor in other.Actors) if (actor.Alive) Befriend(actor.Bot.GetPlayer);
+    }
+
+    private void BefriendNewPlayers()
+    {
+        foreach (var player in _players.All)
+            if (!_friends.Contains(player) && !_traitors.Contains(player)) Befriend(player);
+    }
+
+    private void Befriend(Player player)
+    {
+        _friends.Add(player);
+        MakePeace(player);
     }
 
     public void Attack(Player target)
@@ -99,7 +121,13 @@ public sealed class Party
     {
         var reporter = Actors.Find(actor => actor.Alive);
         if (reporter == null) return;
-        _friends.RemoveAll(friend => friend == target);
+        EndPeace(target);
+        if (_likesPlayers && _players.Include(target.ProfileId))
+        {
+            // Whoever came along with the target is no friend any more either.
+            _likesPlayers = false;
+            foreach (var player in _players.All) EndPeace(player);
+        }
         MakeEnemy(target);
         _group.ReportAboutEnemy(target.Cast<IPlayer>(), EEnemyPartVisibleType.Visible, reporter.Bot);
     }
@@ -113,9 +141,16 @@ public sealed class Party
     {
         var person = player.Cast<IPlayer>();
         if (!_group.IsEnemy(person)) return;
-        _group.BotGroupHostility.RemoveEnemyAction(person);
-        _group.BotGroupHostility.AddNeutralAction(person);
+        // EFT works out from its rules who is an enemy. This list of people a group follows is what makes it leave somebody alone.
+        if (Neutrals.Add(player.PlayerId)) _group.BotGroupHostility.UpdateHostilityStatusForAllPlayers();
         foreach (var actor in Actors) if (actor.Alive) actor.Bot.Memory.DeleteInfoAboutEnemy(person);
+    }
+
+    private void EndPeace(Player player)
+    {
+        _friends.RemoveAll(friend => friend == player);
+        _traitors.Add(player);
+        if (Neutrals.Remove(player.PlayerId)) _group.BotGroupHostility.UpdateHostilityStatusForAllPlayers();
     }
 
     private void MakeEnemy(Player target)
